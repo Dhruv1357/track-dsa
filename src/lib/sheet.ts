@@ -42,8 +42,10 @@ function parseCsv(input: string): string[][] {
 }
 
 function keyFromUrl(url: string, platform: string, title: string) {
-  const parts = url.toLowerCase().split("/").filter(Boolean);
-  const slug = parts.at(-1)?.replace(/[^a-z0-9-]/g, "").replace(/^(\d+)-/, "");
+  const normalizedUrl = url.toLowerCase();
+  const problemPath = normalizedUrl.split("/problems/")[1]?.split(/[?#]/)[0];
+  const rawSlug = problemPath?.split("/").filter(Boolean)[0] ?? normalizedUrl.split("/").filter(Boolean).at(-1);
+  const slug = rawSlug?.replace(/[^a-z0-9-]/g, "").replace(/^(\d+)-/, "");
   const name = slug || title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   return `${platform === "LeetCode" ? "lc" : "gfg"}:${name}`;
 }

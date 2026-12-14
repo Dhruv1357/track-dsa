@@ -37,6 +37,7 @@ async function gfgSolved(username: string) {
   if (!Array.isArray(list)) throw new Error("The GeeksforGeeks profile did not return a solved question list.");
   return list.map((item: { question?: string; title?: string; questionUrl?: string; url?: string; solvedAt?: string; user_subtime?: number | string; created_date?: string; timestamp?: string | number }) => {
     const rawDate = item.solvedAt ?? item.user_subtime ?? item.created_date ?? item.timestamp;
+    const problemUrl = item.questionUrl ?? item.url ?? "";
     let dateValue: string | null = null;
     if (rawDate !== undefined && rawDate !== null && String(rawDate)) {
       const rawNumber = Number(rawDate);
@@ -47,8 +48,8 @@ async function gfgSolved(username: string) {
     }
     return {
       title: item.question ?? item.title ?? "",
-      slug: (item.questionUrl ?? item.url ?? "").toLowerCase().split("/").filter(Boolean).at(-1) ?? "",
-      url: item.questionUrl ?? item.url ?? "",
+      slug: problemUrl.toLowerCase().split("/problems/")[1]?.split(/[/?#]/)[0] ?? problemUrl.toLowerCase().split("/").filter(Boolean).at(-1) ?? "",
+      url: problemUrl,
       solved_at: dateValue,
     };
   }).filter((item: { title: string; url: string }) => item.title && item.url);

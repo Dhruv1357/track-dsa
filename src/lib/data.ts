@@ -61,8 +61,10 @@ export const demoLeaderboard = [
 ];
 
 export function slugFromUrl(url: string) {
-  const parts = url.toLowerCase().split("/").filter(Boolean);
-  return parts.at(-1)?.replace(/[^a-z0-9-]/g, "") ?? "";
+  const normalized = url.toLowerCase();
+  const problemPath = normalized.split("/problems/")[1]?.split(/[?#]/)[0];
+  const slug = problemPath?.split("/").filter(Boolean)[0] ?? normalized.split("/").filter(Boolean).at(-1);
+  return slug?.replace(/[^a-z0-9-]/g, "") ?? "";
 }
 
 export function todayKey() {
