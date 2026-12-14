@@ -1,13 +1,15 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { getDatabase } from "@/lib/db";
+import { getGoogleSheetAccessToken } from "@/lib/google-sheet-token";
 import { fetchSheetQuestions } from "@/lib/sheet";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 async function runSync() {
-  const questions = await fetchSheetQuestions();
+  const accessToken = await getGoogleSheetAccessToken();
+  const questions = await fetchSheetQuestions({ accessToken: accessToken ?? undefined });
   const sql = getDatabase();
   for (let offset = 0; offset < questions.length; offset += 20) {
     await Promise.all(questions.slice(offset, offset + 20).map((question) => sql`

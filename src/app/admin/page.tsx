@@ -13,7 +13,9 @@ export default function AdminPage() {
   const [password, setPassword] = useState("");
   const [email, setEmail] = useState("");
   const [users, setUsers] = useState<AdminUser[]>([]);
+  const [googleAccount, setGoogleAccount] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
 
@@ -24,13 +26,30 @@ export default function AdminPage() {
     setUsers(result.users ?? []);
   }, []);
 
+  const loadGoogleConnection = useCallback(async () => {
+    const response = await fetch("/api/admin/google/status", { cache: "no-store" });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error ?? "Could not check the Google connection.");
+    setGoogleAccount(result.connection?.google_email ?? null);
+  }, []);
+
   useEffect(() => {
+    const outcome = new URLSearchParams(window.location.search).get("google");
+    const messages: Record<string, string> = {
+      connected: "Google Sheets access is connected.", cancelled: "Google connection was cancelled.",
+      refresh_token_missing: "Google did not return a refresh token. Try connecting again and approve offline access.",
+      admin_session_expired: "Your admin session expired. Sign in again to connect Google.",
+      invalid_state: "Google connection could not be verified. Try again.",
+      google_email_unavailable: "Google did not return a verified email for this account.",
+      connection_failed: "Google connection failed. Check the server logs and OAuth settings.",
+    };
+    if (outcome) { setNotice(messages[outcome] ?? "Google connection returned."); window.history.replaceState({}, "", "/admin"); }
     void fetch("/api/admin/session").then(async (response) => {
       if (!response.ok) return;
       setAuthenticated(true);
-      await loadUsers();
+      await Promise.all([loadUsers(), loadGoogleConnection()]);
     }).catch((cause: Error) => setError(cause.message)).finally(() => setChecking(false));
-  }, [loadUsers]);
+  }, [loadGoogleConnection, loadUsers]);
 
   const signIn = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault(); setBusy(true); setError("");
@@ -38,7 +57,7 @@ export default function AdminPage() {
       const response = await fetch("/api/admin/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username, password }) });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? "Could not sign in.");
-      setAuthenticated(true); setPassword(""); await loadUsers();
+      setAuthenticated(true); setPassword(""); await Promise.all([loadUsers(), loadGoogleConnection()]);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not sign in."); }
     finally { setBusy(false); }
   };
@@ -60,8 +79,20 @@ export default function AdminPage() {
     setAuthenticated(false); setUsers([]);
   };
 
+  const disconnectGoogle = async () => {
+    setGoogleBusy(true); setError("");
+    try {
+      const response = await fetch("/api/admin/google/disconnect", { method: "POST" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Could not disconnect Google.");
+      setGoogleAccount(null); setNotice("Google Sheets access disconnected.");
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not disconnect Google."); }
+    finally { setGoogleBusy(false); }
+  };
+
   return <main className="admin-layout"><header className="admin-topbar"><Link className="brand admin-brand" href="/"><span className="brand-mark"><Code2 size={18} strokeWidth={2.5} /></span><span>track<span className="brand-accent">dsa</span></span></Link><Link className="link-button" href="/"><ArrowLeft size={14} />Back to tracker</Link></header><section className="admin-content"><div className="eyebrow"><span className="live-dot" />ADMINISTRATION</div><h1>Invite members</h1><p className="heading-subtitle">Add an email to the community. Members choose their password the first time they sign in.</p>
     {checking ? <div className="panel admin-panel admin-loading"><LoaderCircle className="spin" size={20} />Checking admin session…</div> : !authenticated ? <form className="panel admin-panel admin-login" onSubmit={signIn}><span className="modal-icon"><ShieldCheck size={20} /></span><h2>Admin sign in</h2><p>Use the admin credentials configured for this deployment.</p><label className="form-label">Username<input value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" required /></label><label className="form-label">Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required /></label>{error && <p className="auth-error" role="alert">{error}</p>}<button className="button button-primary modal-submit" disabled={busy}>{busy ? <LoaderCircle className="spin" size={16} /> : <ShieldCheck size={16} />}Sign in as admin</button></form> : <>
+      <section className="panel google-connect-panel"><div className="google-connect-copy"><span className="invite-icon"><ShieldCheck size={18} /></span><div><h2>Google Sheets access</h2><p>Connect the Google account that has viewer access to your shared sheet. Google will ask for read-only Sheets permission.</p></div></div><div className="google-connect-action">{googleAccount && <span className="admin-status complete">Connected · {googleAccount}</span>}<a className={`button ${googleAccount ? "button-secondary" : "button-primary"}`} href="/api/admin/google/connect"><ShieldCheck size={14} />{googleAccount ? "Reconnect" : "Connect Google"}</a>{googleAccount && <button className="button button-secondary" disabled={googleBusy} onClick={() => void disconnectGoogle()}>{googleBusy ? <LoaderCircle className="spin" size={14} /> : null}Disconnect</button>}</div><small>Used by manual imports and hourly server sync. The refresh token is encrypted in Neon.</small></section>
       <form className="panel invite-panel" onSubmit={addUser}><div className="invite-icon"><MailPlus size={18} /></div><div className="invite-copy"><h2>Add a user</h2><p>The user signs in with this email, sets a password, and completes their profile.</p></div><label className="form-label invite-email">Email address<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="person@example.com" autoComplete="email" required /></label><button className="button button-primary" disabled={busy}>{busy ? <LoaderCircle className="spin" size={15} /> : <UserPlus size={15} />}Add user</button></form>
       <div className="admin-note"><ShieldCheck size={15} /><span>This version does not send invitation emails. Share the app URL and invited email with each person. Their account is created when they set a password.</span></div>
       {notice && <p className="admin-notice" role="status">{notice}</p>}{error && <p className="auth-error" role="alert">{error}</p>}

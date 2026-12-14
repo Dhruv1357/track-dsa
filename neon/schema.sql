@@ -34,6 +34,13 @@ create table if not exists public.solved_problems (
   primary key (user_id, problem_key)
 );
 
+create table if not exists public.google_sheet_connection (
+  id smallint primary key default 1 check (id = 1),
+  google_email text not null,
+  encrypted_refresh_token text not null,
+  connected_at timestamptz not null default now()
+);
+
 create index if not exists solved_problems_user_solved_at_idx
   on public.solved_problems (user_id, solved_at desc);
 create index if not exists solved_problems_solved_at_idx

@@ -106,10 +106,26 @@ function rowsToQuestions(rows: string[][], gid: string): SheetQuestion[] {
   return [...out.values()];
 }
 
-export async function fetchSheetQuestions(): Promise<SheetQuestion[]> {
+export async function fetchSheetQuestions(options: { accessToken?: string } = {}): Promise<SheetQuestion[]> {
   const gid = process.env.GOOGLE_SHEET_GID || "0";
   let rows: string[][];
-  if (process.env.GOOGLE_SHEET_CSV_URL) {
+  if (options.accessToken) {
+    const sheetId = process.env.GOOGLE_SHEET_ID;
+    if (!sheetId) throw new Error("Set GOOGLE_SHEET_ID to the ID from your Google Sheets link.");
+    const base = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(sheetId)}`;
+    const headers = { authorization: `Bearer ${options.accessToken}` };
+    const metaResponse = await fetch(`${base}?fields=sheets.properties(sheetId,title)`, { headers, cache: "no-store" });
+    const meta = await metaResponse.json().catch(() => ({}));
+    if (!metaResponse.ok) throw new Error(meta.error?.message ?? `Google Sheets API returned ${metaResponse.status}.`);
+    const title = meta.sheets?.find((sheet: { properties?: { sheetId?: number } }) => String(sheet.properties?.sheetId) === gid)?.properties?.title;
+    if (!title) throw new Error(`Could not find spreadsheet tab ${gid}. Check GOOGLE_SHEET_GID.`);
+    const range = process.env.GOOGLE_SHEET_RANGE || "A:Z";
+    const quotedRange = `'${title.replace(/'/g, "''")}'!${range}`;
+    const valuesResponse = await fetch(`${base}/values/${encodeURIComponent(quotedRange)}`, { headers, cache: "no-store" });
+    const values = await valuesResponse.json().catch(() => ({}));
+    if (!valuesResponse.ok) throw new Error(values.error?.message ?? `Google Sheets API returned ${valuesResponse.status}.`);
+    rows = values.values ?? [];
+  } else if (process.env.GOOGLE_SHEET_CSV_URL) {
     const response = await fetch(process.env.GOOGLE_SHEET_CSV_URL, { cache: "no-store" });
     if (!response.ok) throw new Error(`Google Sheets CSV returned ${response.status}`);
     rows = parseCsv(await response.text());
