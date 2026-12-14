@@ -25,10 +25,29 @@ import Magnet from "@/components/react-bits/Magnet";
 import TiltedCard from "@/components/react-bits/TiltedCard";
 import BlurText from "@/components/react-bits/BlurText";
 import GlareHover from "@/components/react-bits/GlareHover";
+import MovableLeaderboard from "@/components/react-bits/MovableLeaderboard";
+import { computeAllTimeScore, computeWeeklyScore } from "@/lib/scoring";
 
 type View = "overview" | "questions" | "topics" | "leaderboard" | "profile";
 type TopicGroup = { topic: string; questions: Question[]; solved: number; easy: number; medium: number; hard: number };
-type Leader = { id?: string; display_name: string; leetcode_username?: string; solved_count: number; solved_this_week?: number; streak?: number; initials?: string; accent?: string };
+type Leader = {
+  id?: string;
+  display_name: string;
+  leetcode_username?: string;
+  solved_count: number;
+  solved_this_week?: number;
+  easy_count?: number;
+  medium_count?: number;
+  hard_count?: number;
+  weekly_easy?: number;
+  weekly_medium?: number;
+  weekly_hard?: number;
+  streak?: number;
+  score?: number;
+  weekly_score?: number;
+  initials?: string;
+  accent?: string;
+};
 type AppSession = { id: string; email: string; profile_complete: boolean };
 type Modal = "signin" | "profile" | null;
 
@@ -207,15 +226,28 @@ export default function Home() {
   const syncProfileRef = useRef<(platform: Platform) => Promise<void>>(async () => undefined);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [leaderboard, setLeaderboard] = useState<Leader[]>(
-    demoLeaderboard.map((entry, idx) => ({
-      display_name: entry.name,
-      leetcode_username: entry.handle,
-      solved_count: entry.solved,
-      solved_this_week: [19, 14, 12, 9, 7][idx] ?? 5,
-      streak: entry.streak,
-      initials: entry.initials,
-      accent: entry.accent,
-    })),
+    demoLeaderboard.map((entry) => {
+      const base: Leader = {
+        display_name: entry.name,
+        leetcode_username: entry.handle,
+        solved_count: entry.solved,
+        solved_this_week: entry.weekly,
+        easy_count: entry.easy,
+        medium_count: entry.medium,
+        hard_count: entry.hard,
+        weekly_easy: entry.weeklyEasy,
+        weekly_medium: entry.weeklyMedium,
+        weekly_hard: entry.weeklyHard,
+        streak: entry.streak,
+        initials: entry.initials,
+        accent: entry.accent,
+      };
+      return {
+        ...base,
+        score: computeAllTimeScore(base),
+        weekly_score: computeWeeklyScore(base),
+      };
+    }),
   );
   const [today, setToday] = useState("");
   const [mobileNav, setMobileNav] = useState(false);
@@ -377,7 +409,32 @@ export default function Home() {
         const result = await response.json();
         notify(result.error ?? "Could not save solve status.");
         void refreshDashboard();
+      } else {
+        void refreshDashboard();
       }
+    } else {
+      const delta = nextSolved ? 1 : -1;
+      setLeaderboard((current) =>
+        current.map((entry) => {
+          if (entry.leetcode_username !== profile.leetcode_username) return entry;
+          const nextEntry: Leader = {
+            ...entry,
+            solved_count: Math.max(0, entry.solved_count + delta),
+            solved_this_week: Math.max(0, (entry.solved_this_week ?? 0) + delta),
+            easy_count: question.difficulty === "Easy" ? Math.max(0, (entry.easy_count ?? 0) + delta) : entry.easy_count,
+            medium_count: question.difficulty === "Medium" ? Math.max(0, (entry.medium_count ?? 0) + delta) : entry.medium_count,
+            hard_count: question.difficulty === "Hard" ? Math.max(0, (entry.hard_count ?? 0) + delta) : entry.hard_count,
+            weekly_easy: question.difficulty === "Easy" ? Math.max(0, (entry.weekly_easy ?? 0) + delta) : entry.weekly_easy,
+            weekly_medium: question.difficulty === "Medium" ? Math.max(0, (entry.weekly_medium ?? 0) + delta) : entry.weekly_medium,
+            weekly_hard: question.difficulty === "Hard" ? Math.max(0, (entry.weekly_hard ?? 0) + delta) : entry.weekly_hard,
+          };
+          return {
+            ...nextEntry,
+            score: computeAllTimeScore(nextEntry),
+            weekly_score: computeWeeklyScore(nextEntry),
+          };
+        }),
+      );
     }
   };
 
@@ -531,7 +588,11 @@ export default function Home() {
   const weeklyLeaderboard = useMemo(
     () =>
       [...leaderboard]
-        .sort((a, b) => (b.solved_this_week ?? 0) - (a.solved_this_week ?? 0) || b.solved_count - a.solved_count)
+        .sort(
+          (a, b) =>
+            (b.weekly_score ?? computeWeeklyScore(b)) - (a.weekly_score ?? computeWeeklyScore(a)) ||
+            (b.solved_this_week ?? 0) - (a.solved_this_week ?? 0),
+        )
         .slice(0, 5),
     [leaderboard],
   );
@@ -1436,103 +1497,11 @@ export default function Home() {
           )}
 
           {view === "leaderboard" && (
-            <>
-              <div className="page-heading">
-                <div>
-                  <div className="eyebrow"><span className="live-dot" />THE COMMUNITY</div>
-                  <h1><BlurText text="Leaderboard" animateBy="words" /></h1>
-                  <p className="heading-subtitle">A little friendly competition goes a long way.</p>
-                </div>
-                <div className="heading-actions">
-                  <div className="date-chip"><Users size={14} />All time</div>
-                </div>
-              </div>
-
-              <section className="leaderboard-hero" style={{ background: heroGradient }}>
-                <div>
-                  <span className="hero-kicker"><Trophy size={14} />THIS WEEK’S TOP SOLVERS</span>
-                  <h2>Consistency looks good<br />on everyone.</h2>
-                  <p>Showing up every day is the real win. Keep your streak alive.</p>
-                  <Magnet wrapperClassName="magnetic-cta" padding={110} magnetStrength={9} maxOffset={5} tilt={1.5}>
-                    <button
-                      type="button"
-                      className="button"
-                      style={{ background: "#ffffff", color: "#101826" }}
-                      onClick={() => setView("questions")}
-                    >
-                      Solve a question <ArrowRight size={15} />
-                    </button>
-                  </Magnet>
-                </div>
-
-                <div className="podium">
-                  {[leaderboard[1], leaderboard[0], leaderboard[2]].filter(Boolean).map((person, index) => (
-                    <div key={person.id ?? person.display_name} className={`podium-person podium-${index + 1}`}>
-                      <div className={`podium-avatar avatar-${person.accent ?? "mint"}`}>
-                        {person.initials ?? initials(person.display_name)}
-                        <span>{index === 1 ? "1" : index === 0 ? "2" : "3"}</span>
-                      </div>
-                      <strong>{person.display_name.split(" ")[0]}</strong>
-                      <small>{person.solved_count} solved</small>
-                      <div className={`podium-block block-${index + 1}`}>
-                        <b>{index === 1 ? "01" : index === 0 ? "02" : "03"}</b>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </section>
-
-              <section className="panel leaderboard-panel">
-                <div className="panel-header">
-                  <div>
-                    <h3>All-time rankings</h3>
-                    <p>Everyone in your DSA community</p>
-                  </div>
-                  <div className="ranking-chip"><span className="live-dot" />Live rankings</div>
-                </div>
-
-                <div className="leaderboard-table">
-                  <div className="leader-row leader-header">
-                    <span>RANK</span>
-                    <span>MEMBER</span>
-                    <span>SOLVED</span>
-                    <span>THIS WEEK</span>
-                    <span>PROFILE</span>
-                  </div>
-                  {leaderboard.map((person, index) => (
-                    <div
-                      className={`leader-row ${person.leetcode_username === profile.leetcode_username && profile.leetcode_username ? "you-row" : ""}`}
-                      key={person.id ?? person.display_name}
-                    >
-                      <span className={`rank-number ${index < 3 ? `rank-${index + 1}` : ""}`}>
-                        {String(index + 1).padStart(2, "0")}
-                        {index === 0 && <span className="crown">✦</span>}
-                      </span>
-                      <span className="leader-member">
-                        <span className={`avatar avatar-${person.accent ?? "mint"}`}>{person.initials ?? initials(person.display_name)}</span>
-                        <span>
-                          <strong>
-                            {person.display_name}
-                            {person.leetcode_username === profile.leetcode_username && profile.leetcode_username && <i className="you-tag">YOU</i>}
-                          </strong>
-                          <small>@{person.leetcode_username || "member"}</small>
-                        </span>
-                      </span>
-                      <strong className="leader-solved">{person.solved_count}</strong>
-                      <span className="week-change"><ArrowUpRight size={14} />{person.solved_this_week ?? 0} this week</span>
-                      <button type="button" className="view-profile-button" onClick={() => void openLeaderboardProfile(person)}>
-                        View profile <ArrowRight size={13} />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="leaderboard-foot">
-                  <span><Users size={14} />{leaderboard.length} members</span>
-                  <span>Ranked by total tracked questions solved</span>
-                </div>
-              </section>
-            </>
+            <MovableLeaderboard
+              members={leaderboard}
+              currentUsername={profile.leetcode_username}
+              onInspectMember={(member) => void openLeaderboardProfile(member)}
+            />
           )}
 
           {view === "profile" && (

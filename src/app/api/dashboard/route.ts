@@ -1,21 +1,98 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { getDatabase } from "@/lib/db";
+import { computeAllTimeScore, computeStreakFromDates, computeWeeklyScore } from "@/lib/scoring";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+type RawLeaderRow = {
+  id: string;
+  display_name: string;
+  leetcode_username: string;
+  solved_count: number;
+  solved_this_week: number;
+  easy_count: number;
+  medium_count: number;
+  hard_count: number;
+  weekly_easy: number;
+  weekly_medium: number;
+  weekly_hard: number;
+  solved_days: string[] | null;
+};
 
 export async function GET() {
   const session = await getSession();
   if (session?.role !== "user") return NextResponse.json({ error: "Sign in to open your dashboard." }, { status: 401 });
   try {
     const sql = getDatabase();
-    const [profiles, questions, leaders] = await Promise.all([
+    const [profiles, questions, rawLeaders] = await Promise.all([
       sql`select id, email, display_name, leetcode_username, gfg_username, github_username, daily_goal, bio, profile_complete from public.app_users where id = ${session.sub} limit 1`,
       sql`select p.problem_key, p.title, p.platform, p.difficulty, p.topic, p.url, s.solved_at, (s.problem_key is not null) as solved from public.problems p left join public.solved_problems s on s.problem_key = p.problem_key and s.user_id = ${session.sub} order by p.title`,
-      sql`select u.id, u.display_name, u.leetcode_username, count(s.problem_key)::int as solved_count, count(s.problem_key) filter (where s.solved_at >= date_trunc('week', now()))::int as solved_this_week from public.app_users u left join public.solved_problems s on s.user_id = u.id where u.profile_complete = true group by u.id order by solved_count desc, u.display_name asc limit 10`,
+      sql`
+        select
+          u.id,
+          u.display_name,
+          u.leetcode_username,
+          count(s.problem_key)::int as solved_count,
+          count(s.problem_key) filter (
+            where s.solved_at >= (date_trunc('week', timezone('Asia/Kolkata', now())) at time zone 'Asia/Kolkata')
+          )::int as solved_this_week,
+          count(s.problem_key) filter (where p.difficulty = 'Easy')::int as easy_count,
+          count(s.problem_key) filter (where p.difficulty = 'Medium')::int as medium_count,
+          count(s.problem_key) filter (where p.difficulty = 'Hard')::int as hard_count,
+          count(s.problem_key) filter (
+            where s.solved_at >= (date_trunc('week', timezone('Asia/Kolkata', now())) at time zone 'Asia/Kolkata')
+              and p.difficulty = 'Easy'
+          )::int as weekly_easy,
+          count(s.problem_key) filter (
+            where s.solved_at >= (date_trunc('week', timezone('Asia/Kolkata', now())) at time zone 'Asia/Kolkata')
+              and p.difficulty = 'Medium'
+          )::int as weekly_medium,
+          count(s.problem_key) filter (
+            where s.solved_at >= (date_trunc('week', timezone('Asia/Kolkata', now())) at time zone 'Asia/Kolkata')
+              and p.difficulty = 'Hard'
+          )::int as weekly_hard,
+          coalesce(
+            array_agg(distinct to_char(s.solved_at at time zone 'Asia/Kolkata', 'YYYY-MM-DD'))
+            filter (where s.solved_at is not null),
+            '{}'
+          ) as solved_days
+        from public.app_users u
+        left join public.solved_problems s on s.user_id = u.id
+        left join public.problems p on p.problem_key = s.problem_key
+        where u.profile_complete = true
+        group by u.id
+      `,
     ]);
     if (!profiles[0]) return NextResponse.json({ error: "This account is no longer available." }, { status: 401 });
+
+    const leaders = (rawLeaders as RawLeaderRow[])
+      .map((row) => {
+        const streak = computeStreakFromDates(row.solved_days ?? []);
+        const base = {
+          id: row.id,
+          display_name: row.display_name,
+          leetcode_username: row.leetcode_username,
+          solved_count: row.solved_count,
+          solved_this_week: row.solved_this_week,
+          easy_count: row.easy_count,
+          medium_count: row.medium_count,
+          hard_count: row.hard_count,
+          weekly_easy: row.weekly_easy,
+          weekly_medium: row.weekly_medium,
+          weekly_hard: row.weekly_hard,
+          streak,
+        };
+        return {
+          ...base,
+          score: computeAllTimeScore(base),
+          weekly_score: computeWeeklyScore(base),
+        };
+      })
+      .sort((a, b) => b.score - a.score || b.solved_count - a.solved_count || a.display_name.localeCompare(b.display_name))
+      .slice(0, 50);
+
     return NextResponse.json({ profile: profiles[0], questions, leaderboard: leaders });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Could not load the dashboard." }, { status: 503 });

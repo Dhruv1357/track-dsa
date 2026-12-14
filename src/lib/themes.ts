@@ -1,4 +1,4 @@
-export type ThemeId = "arctic" | "sandstone" | "obsidian" | "noir" | "gta6";
+export type ThemeId = "arctic" | "ember" | "obsidian" | "noir" | "gta6";
 
 export interface ThemePreset {
   id: ThemeId;
@@ -13,6 +13,7 @@ export interface ThemePreset {
   auroraStops: [string, string, string];
   auroraIntensity: number;
   starMix: number;
+  emberMix: number;
   gtaMix: number;
   accentColor: string;
   accentStrong: string;
@@ -22,7 +23,7 @@ export interface ThemePreset {
 }
 
 export const THEME_STORAGE_KEY = "track-dsa:theme";
-export const DEFAULT_THEME_ID: ThemeId = "obsidian";
+export const DEFAULT_THEME_ID: ThemeId = "ember";
 
 export const CONTRAST_THEMES: ThemePreset[] = [
   {
@@ -37,6 +38,7 @@ export const CONTRAST_THEMES: ThemePreset[] = [
     auroraStops: ["#3b82f6", "#38bdf8", "#818cf8"],
     auroraIntensity: 0.48,
     starMix: 0,
+    emberMix: 0,
     gtaMix: 0,
     accentColor: "#2563eb",
     accentStrong: "#1d4ed8",
@@ -45,23 +47,24 @@ export const CONTRAST_THEMES: ThemePreset[] = [
     swatches: ["#f4f8ff", "#ffffff", "#2563eb"],
   },
   {
-    id: "sandstone",
-    name: "Sandstone",
-    contrastLabel: "Warm Contrast",
-    description: "Soft parchment & espresso ink",
-    spotlightSurface: "light",
-    zenithColor: "#ece0cf",
-    midSkyColor: "#f5ede0",
-    horizonColor: "#fbf7ef",
-    auroraStops: ["#d97706", "#c2410c", "#e11d48"],
-    auroraIntensity: 0.36,
-    starMix: 0,
+    id: "ember",
+    name: "Ember",
+    contrastLabel: "Warm Charcoal",
+    description: "Matte charcoal & vermilion glow",
+    spotlightSurface: "dark",
+    zenithColor: "#0a090b",
+    midSkyColor: "#19100c",
+    horizonColor: "#36180d",
+    auroraStops: ["#f04d1d", "#b54217", "#5e210e"],
+    auroraIntensity: 0.54,
+    starMix: 0.48,
+    emberMix: 1.0,
     gtaMix: 0,
-    accentColor: "#c2410c",
-    accentStrong: "#9a3412",
-    accentSoft: "rgba(194, 65, 12, 0.12)",
-    heroGradient: "linear-gradient(135deg, #2a1b14 0%, #9a3412 58%, #d97706 100%)",
-    swatches: ["#f5ede0", "#fffdf8", "#c2410c"],
+    accentColor: "#f04d1d",
+    accentStrong: "#d4380d",
+    accentSoft: "rgba(240, 77, 29, 0.14)",
+    heroGradient: "linear-gradient(135deg, #171211 0%, #8f2d11 58%, #f04d1d 100%)",
+    swatches: ["#0b0a0c", "#161414", "#f04d1d"],
   },
   {
     id: "obsidian",
@@ -75,6 +78,7 @@ export const CONTRAST_THEMES: ThemePreset[] = [
     auroraStops: ["#2563eb", "#1d9aa8", "#5c49b8"],
     auroraIntensity: 0.58,
     starMix: 0.85,
+    emberMix: 0,
     gtaMix: 0,
     accentColor: "#60a5fa",
     accentStrong: "#2563eb",
@@ -94,6 +98,7 @@ export const CONTRAST_THEMES: ThemePreset[] = [
     auroraStops: ["#10b981", "#06b6d4", "#22c55e"],
     auroraIntensity: 0.44,
     starMix: 0.95,
+    emberMix: 0,
     gtaMix: 0,
     accentColor: "#34d399",
     accentStrong: "#059669",
@@ -116,6 +121,7 @@ export const GTA6_THEME: ThemePreset = {
   auroraStops: ["#ff2e93", "#ff8a3d", "#22d3ee"],
   auroraIntensity: 0.72,
   starMix: 0.72,
+  emberMix: 0,
   gtaMix: 1.0,
   accentColor: "#ff479b",
   accentStrong: "#db2777",
@@ -131,5 +137,5 @@ export function isThemeId(value: string | null | undefined): value is ThemeId {
 }
 
 export function getThemePreset(id: ThemeId): ThemePreset {
-  return ALL_THEMES.find((item) => item.id === id) ?? CONTRAST_THEMES[2];
+  return ALL_THEMES.find((item) => item.id === id) ?? CONTRAST_THEMES[1];
 }

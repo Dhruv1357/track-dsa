@@ -20,10 +20,13 @@ const FRAGMENT_SHADER = /* glsl */ `
   precision highp float;
 
   uniform vec2 uResolution;
+  uniform vec2 uPointer;
+  uniform float uPointerEnergy;
   uniform float uTime;
   uniform float uAmplitude;
   uniform float uIntensity;
   uniform float uStarMix;
+  uniform float uEmberMix;
   uniform float uGtaMix;
   uniform vec3 uZenith;
   uniform vec3 uMidSky;
@@ -67,35 +70,62 @@ const FRAGMENT_SHADER = /* glsl */ `
     vec2 uv = gl_FragCoord.xy / uResolution.xy;
     float aspect = uResolution.x / max(1.0, uResolution.y);
 
+    // Whisper-light local ethereal curl near cursor (no wide spotlight or ripple rings)
+    vec2 ptrDelta = (uv - uPointer) * vec2(aspect, 1.0);
+    float ptrDist = length(ptrDelta);
+    float ptrField = exp(-ptrDist * ptrDist * 26.0);
+    float etherWisp = snoise(vec2(uv.x * 3.8 + uTime * 0.22, uv.y * 3.8 - uTime * 0.18));
+    vec2 ptrSwirl = vec2(-ptrDelta.y, ptrDelta.x) * (0.11 + 0.14 * uPointerEnergy) + ptrDelta * (0.04 * etherWisp);
+    vec2 flowUv = uv + ptrSwirl * ptrField;
+
     // Smooth atmospheric gradient
     vec3 bg = mix(uHorizon, uMidSky, smoothstep(0.0, 0.56, uv.y));
     bg = mix(bg, uZenith, smoothstep(0.42, 1.0, uv.y));
 
-    // Silky three-stop organic aurora waves
-    float n1 = snoise(vec2(uv.x * 1.45 + uTime * 0.045, uv.y * 0.9 - uTime * 0.035));
-    float n2 = snoise(vec2(uv.x * 2.2 - uTime * 0.032 + 4.1, uv.y * 1.2 + uTime * 0.025));
+    // Dynamic multi-octave flowing aurora currents
+    float n1 = snoise(vec2(flowUv.x * 1.5 + uTime * 0.11, flowUv.y * 0.95 - uTime * 0.075));
+    float n2 = snoise(vec2(flowUv.x * 2.25 - uTime * 0.085 + 4.1, flowUv.y * 1.25 + uTime * 0.062));
+    float n3 = snoise(vec2(flowUv.x * 3.1 + uTime * 0.055, flowUv.y * 1.8 - uTime * 0.045 + 9.4));
 
-    float yWave1 = 0.64 + n1 * 0.24 * uAmplitude;
-    float yWave2 = 0.34 + n2 * 0.22 * uAmplitude;
+    float yWave1 = 0.64 + (n1 * 0.22 + n3 * 0.06) * uAmplitude;
+    float yWave2 = 0.34 + (n2 * 0.21 - n3 * 0.05) * uAmplitude;
 
-    float ribbon1 = exp(-pow((uv.y - yWave1) * 3.0, 2.0));
-    float ribbon2 = exp(-pow((uv.y - yWave2) * 3.4, 2.0));
-    float glowOrb = exp(-pow(length((uv - vec2(0.18 + 0.08 * sin(uTime * 0.1), 0.72)) * vec2(1.0, 1.35)), 2.0) * 2.4);
+    float ribbon1 = exp(-pow((flowUv.y - yWave1) * 2.9, 2.0));
+    float ribbon2 = exp(-pow((flowUv.y - yWave2) * 3.2, 2.0));
+    float glowOrb = exp(-pow(length((uv - vec2(0.18 + 0.14 * sin(uTime * 0.22), 0.72 + 0.08 * cos(uTime * 0.18))) * vec2(1.0, 1.35)), 2.0) * 2.2);
 
-    float mix1 = smoothstep(0.0, 0.85, clamp(uv.x + n1 * 0.18, 0.0, 1.0));
-    float mix2 = smoothstep(0.15, 0.95, clamp(1.0 - uv.x + n2 * 0.18, 0.0, 1.0));
+    float mix1 = smoothstep(0.0, 0.85, clamp(flowUv.x + n1 * 0.22, 0.0, 1.0));
+    float mix2 = smoothstep(0.15, 0.95, clamp(1.0 - flowUv.x + n2 * 0.22, 0.0, 1.0));
 
     vec3 silkA = mix(uColor0, uColor1, mix1);
     vec3 silkB = mix(uColor1, uColor2, mix2);
 
     vec3 col = bg;
-    col = mix(col, silkA, clamp(ribbon1 * uIntensity * 0.56, 0.0, 0.74));
-    col = mix(col, silkB, clamp(ribbon2 * uIntensity * 0.44, 0.0, 0.64));
-    col += uColor2 * glowOrb * uIntensity * 0.18;
+    col = mix(col, silkA, clamp(ribbon1 * uIntensity * 0.60 * (1.0 - uEmberMix * 0.45), 0.0, 0.76));
+    col = mix(col, silkB, clamp(ribbon2 * uIntensity * 0.48 * (1.0 - uEmberMix * 0.45), 0.0, 0.68));
+    col += uColor2 * glowOrb * uIntensity * 0.20;
 
-    // Special GTA VI Vice Sunset layer
+    // Faint ethereal cursor mist whisper
+    vec3 cursorTint = mix(uColor0, uColor1, 0.5 + 0.5 * etherWisp);
+    col += cursorTint * ptrField * (0.035 + 0.055 * uPointerEnergy) * (0.55 + uIntensity * 0.4);
+
+    // Warm Ember charcoal & copper bottom-left nebula with soft ether shimmer
+    if (uEmberMix > 0.005) {
+      float driftX = 0.24 + 0.05 * sin(uTime * 0.22);
+      float driftY = 0.17 + 0.04 * cos(uTime * 0.18);
+      vec2 emberUv = uv + ptrSwirl * ptrField * 0.65;
+      float emberGlow = exp(-pow(length((emberUv - vec2(driftX, driftY)) * vec2(0.84, 1.2)), 2.0) * 2.0);
+      float upperVignette = smoothstep(0.26, 0.96, uv.x * 0.52 + uv.y * 0.66);
+      vec3 emberCore = mix(vec3(0.48, 0.18, 0.07), vec3(0.88, 0.34, 0.13), emberGlow);
+      col = mix(col, vec3(0.042, 0.036, 0.040), upperVignette * 0.76 * uEmberMix);
+      col += emberCore * emberGlow * 0.60 * uEmberMix;
+      col += vec3(0.92, 0.34, 0.14) * ptrField * (0.04 + 0.06 * uPointerEnergy) * uEmberMix;
+    }
+
+    // Special GTA VI Vice Sunset layer with delicate parallax
     if (uGtaMix > 0.005) {
-      vec2 sunPos = vec2(0.76, 0.25);
+      vec2 parallax = (uPointer - 0.5) * 0.014;
+      vec2 sunPos = vec2(0.76, 0.25) - parallax;
       vec2 pSun = (uv - sunPos) * vec2(aspect, 1.0);
       float dSun = length(pSun);
 
@@ -105,7 +135,7 @@ const FRAGMENT_SHADER = /* glsl */ `
 
       // Retro Leonida sunset orb with subtle horizontal horizon cuts
       float sunMask = smoothstep(0.225, 0.218, dSun);
-      float cut = smoothstep(0.0, 0.25, sin(uv.y * 175.0 - uTime * 0.35) + (uv.y - 0.12) * 5.2);
+      float cut = smoothstep(0.0, 0.25, sin(uv.y * 175.0 - uTime * 0.55) + (uv.y - 0.12) * 5.2);
       vec3 sunGrad = mix(vec3(1.0, 0.22, 0.58), vec3(1.0, 0.82, 0.32), smoothstep(0.10, 0.40, uv.y));
       col = mix(col, sunGrad, sunMask * clamp(cut, 0.25, 1.0) * 0.68 * uGtaMix);
 
@@ -114,24 +144,26 @@ const FRAGMENT_SHADER = /* glsl */ `
       col += vec3(1.0, 0.34, 0.62) * halo * 0.32 * uGtaMix;
 
       // Distant silhouetted Leonida coastline ridge & palm crown shimmer
-      float ridge = 0.065 + 0.018 * snoise(vec2(uv.x * 5.5, 1.2)) + 0.009 * sin(uv.x * 24.0);
-      float palmCluster = exp(-pow((uv.x - 0.86) * 14.0, 2.0)) * 0.032 + exp(-pow((uv.x - 0.64) * 18.0, 2.0)) * 0.022;
+      float ridge = 0.065 + 0.018 * snoise(vec2((uv.x - parallax.x * 0.4) * 5.5, 1.2)) + 0.009 * sin(uv.x * 24.0);
+      float palmCluster = exp(-pow((uv.x - 0.86 + parallax.x * 0.5) * 14.0, 2.0)) * 0.032 + exp(-pow((uv.x - 0.64 + parallax.x * 0.5) * 18.0, 2.0)) * 0.022;
       float silhouette = smoothstep(ridge + palmCluster + 0.008, ridge + palmCluster, uv.y);
       vec3 silColor = vec3(0.045, 0.015, 0.11);
       col = mix(col, silColor, silhouette * 0.78 * uGtaMix);
     }
 
-    // Subtle pinpoint micro-stars for dark themes
+    // Subtle pinpoint micro-stars with whisper parallax & spark near cursor
     if (uStarMix > 0.02) {
-      vec2 grid = uv * vec2(150.0, 88.0);
+      vec2 starUv = uv + (uPointer - 0.5) * 0.008;
+      vec2 grid = starUv * vec2(150.0, 88.0);
       vec2 cell = floor(grid);
       vec2 f = fract(grid) - 0.5;
       float rnd = hash(cell);
-      if (rnd > 0.978) {
+      if (rnd > 0.974) {
         float d = length(f);
-        float twinkle = 0.5 + 0.5 * sin(uTime * (1.2 + rnd * 2.0) + rnd * 50.0);
-        float star = exp(-d * d * 75.0) * twinkle * smoothstep(0.2, 0.85, uv.y);
-        col += vec3(0.86, 0.92, 1.0) * star * uStarMix * 0.36;
+        float twinkle = 0.5 + 0.5 * sin(uTime * (1.5 + rnd * 2.4) + rnd * 50.0);
+        float sparkBoost = 1.0 + ptrField * (0.45 + uPointerEnergy * 0.65);
+        float star = exp(-d * d * 72.0) * twinkle * smoothstep(0.14, 0.85, uv.y) * sparkBoost;
+        col += vec3(0.90, 0.94, 1.0) * star * uStarMix * 0.40;
       }
     }
 
@@ -219,10 +251,13 @@ export default function Aurora({ theme, amplitude = 1.0, speed = 1.0 }: AuroraPr
     gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
 
     const uResolution = gl.getUniformLocation(program, "uResolution");
+    const uPointer = gl.getUniformLocation(program, "uPointer");
+    const uPointerEnergy = gl.getUniformLocation(program, "uPointerEnergy");
     const uTime = gl.getUniformLocation(program, "uTime");
     const uAmplitude = gl.getUniformLocation(program, "uAmplitude");
     const uIntensity = gl.getUniformLocation(program, "uIntensity");
     const uStarMix = gl.getUniformLocation(program, "uStarMix");
+    const uEmberMix = gl.getUniformLocation(program, "uEmberMix");
     const uGtaMix = gl.getUniformLocation(program, "uGtaMix");
     const uZenith = gl.getUniformLocation(program, "uZenith");
     const uMidSky = gl.getUniformLocation(program, "uMidSky");
@@ -254,7 +289,26 @@ export default function Aurora({ theme, amplitude = 1.0, speed = 1.0 }: AuroraPr
     let curC2 = hexToVec3(init.auroraStops[2]);
     let curIntensity = init.auroraIntensity;
     let curStarMix = init.starMix;
+    let curEmberMix = init.emberMix;
     let curGtaMix = init.gtaMix;
+    let curPtrX = 0.32;
+    let curPtrY = 0.42;
+    let targetPtrX = 0.32;
+    let targetPtrY = 0.42;
+    let curEnergy = 0;
+    let targetEnergy = 0;
+
+    const onPointerMove = (event: PointerEvent) => {
+      const w = Math.max(1, window.innerWidth);
+      const h = Math.max(1, window.innerHeight);
+      const nx = Math.max(0, Math.min(1, event.clientX / w));
+      const ny = Math.max(0, Math.min(1, 1 - event.clientY / h));
+      const dist = Math.hypot(nx - targetPtrX, ny - targetPtrY);
+      targetPtrX = nx;
+      targetPtrY = ny;
+      targetEnergy = Math.min(1, targetEnergy + dist * 4.5);
+    };
+    window.addEventListener("pointermove", onPointerMove, { passive: true });
 
     let lastTime = performance.now();
     let elapsed = 0;
@@ -264,10 +318,16 @@ export default function Aurora({ theme, amplitude = 1.0, speed = 1.0 }: AuroraPr
       rafId = window.requestAnimationFrame(tick);
       const dt = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
-      elapsed += dt * speed * (prefersReducedMotion ? 0.1 : 1);
+      elapsed += dt * speed * (prefersReducedMotion ? 0.12 : 1);
 
       const target = themeRef.current;
       const blend = Math.min(1, dt * 6.5);
+      const ptrBlend = Math.min(1, dt * 4.5);
+
+      curPtrX = lerpNum(curPtrX, targetPtrX, ptrBlend);
+      curPtrY = lerpNum(curPtrY, targetPtrY, ptrBlend);
+      targetEnergy = Math.max(0, targetEnergy - dt * 2.0);
+      curEnergy = lerpNum(curEnergy, targetEnergy, Math.min(1, dt * 5.0));
 
       curZenith = lerpVec3(curZenith, hexToVec3(target.zenithColor), blend);
       curMid = lerpVec3(curMid, hexToVec3(target.midSkyColor), blend);
@@ -277,12 +337,16 @@ export default function Aurora({ theme, amplitude = 1.0, speed = 1.0 }: AuroraPr
       curC2 = lerpVec3(curC2, hexToVec3(target.auroraStops[2]), blend);
       curIntensity = lerpNum(curIntensity, target.auroraIntensity, blend);
       curStarMix = lerpNum(curStarMix, target.starMix, blend);
+      curEmberMix = lerpNum(curEmberMix, target.emberMix, blend);
       curGtaMix = lerpNum(curGtaMix, target.gtaMix, blend);
 
+      gl.uniform2f(uPointer, curPtrX, curPtrY);
+      gl.uniform1f(uPointerEnergy, curEnergy);
       gl.uniform1f(uTime, elapsed);
       gl.uniform1f(uAmplitude, amplitude);
       gl.uniform1f(uIntensity, curIntensity);
       gl.uniform1f(uStarMix, curStarMix);
+      gl.uniform1f(uEmberMix, curEmberMix);
       gl.uniform1f(uGtaMix, curGtaMix);
       gl.uniform3fv(uZenith, curZenith);
       gl.uniform3fv(uMidSky, curMid);
@@ -298,6 +362,7 @@ export default function Aurora({ theme, amplitude = 1.0, speed = 1.0 }: AuroraPr
 
     return () => {
       window.cancelAnimationFrame(rafId);
+      window.removeEventListener("pointermove", onPointerMove);
       ro.disconnect();
       gl.deleteBuffer(buffer);
       gl.deleteProgram(program);
