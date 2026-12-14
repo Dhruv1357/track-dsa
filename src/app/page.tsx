@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { demoLeaderboard, demoProfile, demoQuestions, todayKey, type Difficulty, type Platform, type Question, type UserProfile } from "@/lib/data";
 import SpotlightCard from "@/components/react-bits/SpotlightCard";
 import Magnet from "@/components/react-bits/Magnet";
+import TiltedCard from "@/components/react-bits/TiltedCard";
 import AnimatedMetric from "@/components/ui/AnimatedMetric";
 
 type View = "overview" | "questions" | "topics" | "leaderboard" | "profile";
@@ -108,12 +109,15 @@ function DifficultyPie({ questions }: { questions: Question[] }) {
   const easy = counts.Easy / total * 100;
   const medium = easy + counts.Medium / total * 100;
   const breakdown: { key: Difficulty; color: string; value: number }[] = [
-    { key: "Easy", color: "#f5bf5c", value: counts.Easy },
-    { key: "Medium", color: "#ff8745", value: counts.Medium },
-    { key: "Hard", color: "#f05b56", value: counts.Hard },
+    { key: "Easy", color: "#72ddb1", value: counts.Easy },
+    { key: "Medium", color: "#b78aff", value: counts.Medium },
+    { key: "Hard", color: "#ff789b", value: counts.Hard },
   ];
+  const chartBackground = solved.length
+    ? `conic-gradient(${breakdown[0].color} 0% ${easy}%, ${breakdown[1].color} ${easy}% ${medium}%, ${breakdown[2].color} ${medium}% 100%)`
+    : "conic-gradient(#302543 0% 100%)";
   return <div className="difficulty-content">
-    <div className="donut-chart" style={{ background: `conic-gradient(#f5bf5c 0% ${easy}%, #ff8745 ${easy}% ${medium}%, #f05b56 ${medium}% 100%)` }}>
+    <div className="donut-chart" style={{ background: chartBackground }}>
       <div className="donut-hole"><strong>{solved.length}</strong><span>solved</span></div>
     </div>
     <div className="difficulty-legend">
@@ -411,7 +415,7 @@ export default function Home() {
         {view === "overview" && <>
           <div className="page-heading overview-heading"><div><div className="eyebrow"><span className="live-dot" />YOUR PERSONAL DSA SPACE</div><h1>Good to see you, {profile.display_name.split(" ")[0]} <span className="wave">✦</span></h1><p className="heading-subtitle">A little progress each day adds up to big results.</p></div><div className="heading-actions"><div className="date-chip"><CalendarDays size={15} />{today || "Today"}</div><Magnet wrapperClassName="magnetic-cta" padding={115} magnetStrength={9} maxOffset={5} tilt={1.5} scale={1.015}><button className="button button-primary" onClick={syncSheet} disabled={syncing}><span>{syncing ? <LoaderCircle className="spin" size={16} /> : <Activity size={16} />}</span>{syncing ? "Syncing…" : "Sync now"}</button></Magnet></div></div>
 
-          <SpotlightCard className="focus-card" spotlightColor="#ff9c57" intensity={0.2} spotlightSize={240} softness={0.88} borderGlow={0.16} proximity={120} flare={false}>
+          <SpotlightCard className="focus-card" spotlightColor="#eadbff" intensity={0.19} spotlightSize={260} softness={0.9} borderGlow={0.18} proximity={120} flare={false}>
             <div className="focus-orb"><Target size={21} /></div><div className="focus-copy"><div className="focus-label">DAILY FOCUS <span className="focus-day">TODAY</span></div><h2>{solvedToday >= profile.daily_goal ? "Daily target complete. Nice work!" : `${profile.daily_goal - solvedToday} more ${profile.daily_goal - solvedToday === 1 ? "problem" : "problems"} to hit your daily goal`}</h2><p>Keep your momentum going. You’re building a habit that lasts.</p></div><div className="focus-progress"><div className="progress-ring" style={{ "--progress": `${progress}%` } as React.CSSProperties}><div><strong><AnimatedMetric value={solvedToday} /><span>/{profile.daily_goal}</span></strong><small>solved</small></div></div></div><div className="focus-separator" /><div className="focus-reward"><span className="reward-icon"><Flame size={19} fill="currentColor" /></span><div><strong>{solvedToday > 0 ? "You’re on a roll!" : "Your next streak starts now"}</strong><small>{solvedToday > 0 ? "One session at a time." : "Open a question and get started."}</small></div><button aria-label="View questions" onClick={() => setView("questions")}><ArrowRight size={17} /></button></div><div className="focus-decoration" />
           </SpotlightCard>
 
@@ -443,13 +447,15 @@ export default function Home() {
             <div className="topics-toolbar"><div><h2>All topics <span>{visibleTopicGroups.length}</span></h2><p>Sorted by number of questions</p></div><label className="search-box topic-search"><Search size={15} /><input value={topicSearch} onChange={(event) => setTopicSearch(event.target.value)} placeholder="Find a topic..." aria-label="Find a topic" /></label></div>
             {visibleTopicGroups.length ? <div className="topics-grid">{visibleTopicGroups.map((group, index) => {
               const ratio = Math.round((group.solved / Math.max(1, group.questions.length)) * 100);
-              return <SpotlightCard key={group.topic} className={`topic-card topic-tone-${index % 4}`} spotlightColor={index % 2 ? "#ffc46a" : "#ff9c57"} intensity={0.2} spotlightSize={215} softness={0.9} borderGlow={0.18} proximity={105} flare={false} role="button" tabIndex={0} aria-label={`${group.topic}: ${group.solved} of ${group.questions.length} solved`} onClick={() => { setSelectedTopic(group.topic); setTopicSearch(""); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedTopic(group.topic); setTopicSearch(""); } }}>
+              return <TiltedCard key={group.topic} className="topic-tilted-card" containerWidth="100%" containerHeight={202} imageWidth="100%" imageHeight="100%" radius={14} perspective={900} rotateAmplitude={7} scaleOnHover={1.025} smoothness={0.72} glare={0.34} glareColor="#d9c0ff" shadow={0.38} parallax={0.4} gyroscope={false} showTooltip={false} intro introDelay={Math.min(index * 0.045, 0.28)} captionText={`${group.topic}: ${group.solved} of ${group.questions.length} solved`} onClick={() => { setSelectedTopic(group.topic); setTopicSearch(""); }}>
+                <SpotlightCard className={`topic-card topic-tone-${index % 4}`} spotlightColor={index % 2 ? "#d2b2ff" : "#ae7cff"} intensity={0.2} spotlightSize={215} softness={0.9} borderGlow={0.18} proximity={105} flare={false}>
                 <div className="topic-card-top"><span className="topic-card-icon"><Layers3 size={18} /></span><span className="topic-card-arrow"><ArrowUpRight size={16} /></span></div>
                 <h3>{group.topic}</h3><p className="topic-card-count">{group.questions.length} {group.questions.length === 1 ? "question" : "questions"} in your bank</p>
                 <div className="topic-difficulty-counts"><span className="easy-text">{group.easy} easy</span><span className="medium-text">{group.medium} medium</span><span className="hard-text">{group.hard} hard</span></div>
                 <div className="topic-progress-track"><span style={{ width: `${ratio}%` }} /></div>
                 <div className="topic-card-footer"><span><CheckCircle2 size={14} />{group.solved} solved</span><strong>View questions <ArrowRight size={14} /></strong></div>
-              </SpotlightCard>;
+                </SpotlightCard>
+              </TiltedCard>;
             })}</div> : <div className="panel topics-empty"><span className="topics-empty-icon"><Grid2X2 size={20} /></span><strong>{topicGroups.length ? "No topics match that search" : "Your topic map is ready to fill"}</strong><p>{topicGroups.length ? "Try another topic name." : "Sync the shared question sheet to organize questions by topic."}</p>{!topicGroups.length && <button className="button button-primary" onClick={syncSheet} disabled={syncing}><Activity size={15} />{syncing ? "Syncing…" : "Sync question sheet"}</button>}</div>}
           </> : <>
             <div className="topic-detail-summary"><div className="topic-detail-intro"><span className="topic-card-icon"><Layers3 size={20} /></span><div><strong>{activeTopic.solved} of {activeTopic.questions.length} solved</strong><span>Make steady progress through {activeTopic.topic}.</span></div><div className="topic-detail-progress"><i style={{ width: `${Math.round(activeTopic.solved / Math.max(1, activeTopic.questions.length) * 100)}%` }} /></div></div><div className="topic-detail-difficulty"><span><i className="easy-dot" />{activeTopic.easy} Easy</span><span><i className="medium-dot" />{activeTopic.medium} Medium</span><span><i className="hard-dot" />{activeTopic.hard} Hard</span></div></div>
