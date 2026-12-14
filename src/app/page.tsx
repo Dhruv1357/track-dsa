@@ -109,12 +109,12 @@ function DifficultyPie({ questions }: { questions: Question[] }) {
   const easy = counts.Easy / total * 100;
   const medium = easy + counts.Medium / total * 100;
   const breakdown: { key: Difficulty; color: string; value: number }[] = [
-    { key: "Easy", color: "#57d7a0", value: counts.Easy },
-    { key: "Medium", color: "#f3b95f", value: counts.Medium },
-    { key: "Hard", color: "#fb7a86", value: counts.Hard },
+    { key: "Easy", color: "#f5bf5c", value: counts.Easy },
+    { key: "Medium", color: "#ff8745", value: counts.Medium },
+    { key: "Hard", color: "#f05b56", value: counts.Hard },
   ];
   return <div className="difficulty-content">
-    <div className="donut-chart" style={{ background: `conic-gradient(#57d7a0 0% ${easy}%, #f3b95f ${easy}% ${medium}%, #fb7a86 ${medium}% 100%)` }}>
+    <div className="donut-chart" style={{ background: `conic-gradient(#f5bf5c 0% ${easy}%, #ff8745 ${easy}% ${medium}%, #f05b56 ${medium}% 100%)` }}>
       <div className="donut-hole"><strong>{solved.length}</strong><span>solved</span></div>
     </div>
     <div className="difficulty-legend">
