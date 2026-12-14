@@ -116,20 +116,29 @@ export async function fetchSheetQuestions(): Promise<SheetQuestion[]> {
   } else {
     const serialized = process.env.GOOGLE_SERVICE_ACCOUNT_JSON;
     const sheetId = process.env.GOOGLE_SHEET_ID;
-    if (!serialized || !sheetId) throw new Error("Add Google Sheets credentials to .env before syncing the question sheet.");
-    const credentials = JSON.parse(serialized) as Record<string, string>;
-    const auth = new GoogleAuth({ credentials, scopes: ["https://www.googleapis.com/auth/spreadsheets.readonly"] });
-    const client = await auth.getClient();
-    const base = "https://sheets.googleapis.com/v4/spreadsheets/" + encodeURIComponent(sheetId);
-    const meta = await client.request<{ sheets?: { properties?: { sheetId?: number; title?: string } }[] }>({ url: `${base}?fields=sheets.properties(sheetId,title)` });
-    const title = meta.data.sheets?.find((sheet) => String(sheet.properties?.sheetId) === gid)?.properties?.title;
-    if (!title) throw new Error(`Could not find spreadsheet tab ${gid}. Check GOOGLE_SHEET_GID.`);
-    const range = process.env.GOOGLE_SHEET_RANGE || "A:Z";
-    const quotedRange = `'${title.replace(/'/g, "''")}'!${range}`;
-    const values = await client.request<{ values?: string[][] }>({
-      url: `${base}/values/${encodeURIComponent(quotedRange)}`,
-    });
-    rows = values.data.values ?? [];
+    if (!sheetId) throw new Error("Set GOOGLE_SHEET_ID to the ID from your Google Sheets link.");
+    if (serialized) {
+      const credentials = JSON.parse(serialized) as Record<string, string>;
+      const auth = new GoogleAuth({ credentials, scopes: ["https://www.googleapis.com/auth/spreadsheets.readonly"] });
+      const client = await auth.getClient();
+      const base = "https://sheets.googleapis.com/v4/spreadsheets/" + encodeURIComponent(sheetId);
+      const meta = await client.request<{ sheets?: { properties?: { sheetId?: number; title?: string } }[] }>({ url: `${base}?fields=sheets.properties(sheetId,title)` });
+      const title = meta.data.sheets?.find((sheet) => String(sheet.properties?.sheetId) === gid)?.properties?.title;
+      if (!title) throw new Error(`Could not find spreadsheet tab ${gid}. Check GOOGLE_SHEET_GID.`);
+      const range = process.env.GOOGLE_SHEET_RANGE || "A:Z";
+      const quotedRange = `'${title.replace(/'/g, "''")}'!${range}`;
+      const values = await client.request<{ values?: string[][] }>({ url: `${base}/values/${encodeURIComponent(quotedRange)}` });
+      rows = values.data.values ?? [];
+    } else {
+      const exportUrl = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(sheetId)}/export?format=csv&gid=${encodeURIComponent(gid)}`;
+      const response = await fetch(exportUrl, { cache: "no-store" });
+      if (!response.ok) throw new Error(`Google Sheets export returned ${response.status}. Set link access to Viewer or configure GOOGLE_SERVICE_ACCOUNT_JSON.`);
+      const content = await response.text();
+      if (content.trimStart().startsWith("<!DOCTYPE html") || content.includes("ServiceLogin")) {
+        throw new Error("Google returned a sign-in page. Set the sheet to Anyone with the link · Viewer, or configure GOOGLE_SERVICE_ACCOUNT_JSON.");
+      }
+      rows = parseCsv(content);
+    }
   }
   const questions = rowsToQuestions(rows, gid);
   if (!questions.length) throw new Error("No questions matched. Check the sheet headers: title, platform, difficulty, topic, and url.");
