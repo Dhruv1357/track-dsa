@@ -1,9 +1,14 @@
 import { NextResponse } from "next/server";
+import { getSession } from "@/lib/auth";
+import { getDatabase } from "@/lib/db";
+import { slugFromUrl } from "@/lib/data";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-async function leetcodeSolved(username: string) {
+type SolvedItem = { title: string; slug: string; url: string; solved_at: string | null };
+
+async function leetcodeSolved(username: string): Promise<SolvedItem[]> {
   const response = await fetch("https://leetcode.com/graphql", {
     method: "POST",
     headers: { "content-type": "application/json", referer: "https://leetcode.com/" },
@@ -13,63 +18,84 @@ async function leetcodeSolved(username: string) {
     }),
     cache: "no-store",
   });
-  if (!response.ok) throw new Error(`LeetCode returned ${response.status}`);
+  if (!response.ok) throw new Error(`LeetCode returned ${response.status}.`);
   const json = await response.json();
   const list = json?.data?.recentAcSubmissionList;
   if (!Array.isArray(list)) throw new Error("LeetCode could not find that public profile.");
   return list.map((item: { title?: string; titleSlug?: string; timestamp?: string }) => ({
-    title: item.title ?? "",
-    slug: item.titleSlug ?? "",
+    title: item.title ?? "", slug: item.titleSlug ?? "",
     url: item.titleSlug ? `https://leetcode.com/problems/${item.titleSlug}/` : "",
-    solved_at: item.timestamp ? new Date(Number(item.timestamp) * 1000).toISOString() : new Date().toISOString(),
-  }));
+    solved_at: item.timestamp ? new Date(Number(item.timestamp) * 1000).toISOString() : null,
+  })).filter((item: SolvedItem) => item.title || item.slug);
 }
 
-async function gfgSolved(username: string) {
+async function gfgSolved(username: string): Promise<SolvedItem[]> {
   const response = await fetch(`https://gfg-stats.tashif.codes/${encodeURIComponent(username)}/solved-problems`, {
-    headers: { accept: "application/json" },
-    next: { revalidate: 900 },
+    headers: { accept: "application/json" }, next: { revalidate: 900 },
   });
-  if (!response.ok) throw new Error(`GeeksforGeeks sync service returned ${response.status}`);
+  if (!response.ok) throw new Error(`GeeksforGeeks sync service returned ${response.status}.`);
   const json = await response.json();
   const data = json?.data ?? json;
   const list = data?.problems ?? data?.solvedProblems ?? data?.solved_problems ?? [];
   if (!Array.isArray(list)) throw new Error("The GeeksforGeeks profile did not return a solved question list.");
   return list.map((item: { question?: string; title?: string; questionUrl?: string; url?: string; solvedAt?: string; user_subtime?: number | string; created_date?: string; timestamp?: string | number }) => {
     const rawDate = item.solvedAt ?? item.user_subtime ?? item.created_date ?? item.timestamp;
-    const problemUrl = item.questionUrl ?? item.url ?? "";
-    let dateValue: string | null = null;
+    const url = item.questionUrl ?? item.url ?? "";
+    let solvedAt: string | null = null;
     if (rawDate !== undefined && rawDate !== null && String(rawDate)) {
-      const rawNumber = Number(rawDate);
+      const numeric = Number(rawDate);
       const parsed = typeof rawDate === "number" || /^\d+$/.test(String(rawDate))
-        ? new Date(rawNumber * (rawNumber < 10_000_000_000 ? 1000 : 1))
+        ? new Date(numeric * (numeric < 10_000_000_000 ? 1000 : 1))
         : new Date(String(rawDate));
-      if (!Number.isNaN(parsed.getTime())) dateValue = parsed.toISOString();
+      if (!Number.isNaN(parsed.getTime())) solvedAt = parsed.toISOString();
     }
-    return {
-      title: item.question ?? item.title ?? "",
-      slug: problemUrl.toLowerCase().split("/problems/")[1]?.split(/[/?#]/)[0] ?? problemUrl.toLowerCase().split("/").filter(Boolean).at(-1) ?? "",
-      url: problemUrl,
-      solved_at: dateValue,
-    };
-  }).filter((item: { title: string; url: string }) => item.title && item.url);
+    return { title: item.question ?? item.title ?? "", slug: slugFromUrl(url), url, solved_at: solvedAt };
+  }).filter((item: SolvedItem) => item.title && item.url);
+}
+
+function normalizeTitle(value: string) { return value.toLowerCase().replace(/[^a-z0-9]/g, ""); }
+function normalizeSlug(value: string, platform: string) {
+  const slug = value.toLowerCase();
+  return platform === "LeetCode" ? slug.replace(/^\d+-/, "") : slug;
 }
 
 export async function POST(request: Request) {
-  try {
-    const { platform, username } = await request.json() as { platform?: string; username?: string };
-    const safeUsername = username?.trim();
-    if (!safeUsername || safeUsername.length > 80 || !/^[a-zA-Z0-9_.-]+$/.test(safeUsername)) {
-      return NextResponse.json({ error: "Enter a valid public profile username." }, { status: 400 });
-    }
-    if (platform === "LeetCode") {
-      return NextResponse.json({ platform, username: safeUsername, solved: await leetcodeSolved(safeUsername), coverage: "recent-20" });
-    }
-    if (platform === "GeeksforGeeks") {
-      return NextResponse.json({ platform, username: safeUsername, solved: await gfgSolved(safeUsername) });
-    }
+  const session = await getSession();
+  if (session?.role !== "user") return NextResponse.json({ error: "Sign in to sync a coding profile." }, { status: 401 });
+  const body = await request.json().catch(() => ({})) as { platform?: unknown };
+  if (body.platform !== "LeetCode" && body.platform !== "GeeksforGeeks") {
     return NextResponse.json({ error: "Choose LeetCode or GeeksforGeeks." }, { status: 400 });
+  }
+  const platform = body.platform;
+  try {
+    const sql = getDatabase();
+    const users = await sql`select leetcode_username, gfg_username from public.app_users where id = ${session.sub} limit 1`;
+    const username = platform === "LeetCode" ? users[0]?.leetcode_username : users[0]?.gfg_username;
+    if (!username) return NextResponse.json({ error: `Add your ${platform} username to your profile first.` }, { status: 400 });
+    const [submitted, questions] = await Promise.all([
+      platform === "LeetCode" ? leetcodeSolved(String(username)) : gfgSolved(String(username)),
+      sql`select problem_key, title, url from public.problems where platform = ${platform}`,
+    ]);
+    const answersBySlug = new Map<string, SolvedItem>();
+    const answersByTitle = new Map<string, SolvedItem>();
+    for (const item of submitted) {
+      if (item.slug) answersBySlug.set(normalizeSlug(item.slug, platform), item);
+      if (item.title) answersByTitle.set(normalizeTitle(item.title), item);
+    }
+    const matched: { problem_key: string; solved_at: string | null }[] = [];
+    for (const question of questions as { problem_key: string; title: string; url: string }[]) {
+      const item = answersBySlug.get(normalizeSlug(slugFromUrl(question.url), platform)) ?? answersByTitle.get(normalizeTitle(question.title));
+      if (item) matched.push({ problem_key: question.problem_key, solved_at: item.solved_at });
+    }
+    for (let offset = 0; offset < matched.length; offset += 20) {
+      await Promise.all(matched.slice(offset, offset + 20).map((item) => sql`
+        insert into public.solved_problems (user_id, problem_key, solved_at, source)
+        values (${session.sub}, ${item.problem_key}, ${item.solved_at}, ${platform === "LeetCode" ? "leetcode" : "geeksforgeeks"})
+        on conflict (user_id, problem_key) do update set solved_at = excluded.solved_at, source = excluded.source
+      `));
+    }
+    return NextResponse.json({ platform, matched: matched.length, scanned: submitted.length, coverage: platform === "LeetCode" ? "recent-20" : "public-profile" });
   } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : "Could not sync this profile." }, { status: 502 });
+    return NextResponse.json({ error: error instanceof Error ? error.message : `Could not sync ${platform}.` }, { status: 502 });
   }
 }

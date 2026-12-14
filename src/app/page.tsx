@@ -8,22 +8,17 @@ import {
   Trophy, UserRound, Users, X, Zap,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Session } from "@supabase/supabase-js";
-import { demoLeaderboard, demoProfile, demoQuestions, slugFromUrl, todayKey, type Difficulty, type Platform, type Question, type UserProfile } from "@/lib/data";
-import { getSupabase, isSupabaseConfigured } from "@/lib/supabase";
+import { demoLeaderboard, demoProfile, demoQuestions, todayKey, type Difficulty, type Platform, type Question, type UserProfile } from "@/lib/data";
 
 type View = "overview" | "questions" | "leaderboard" | "profile";
 type Leader = { id?: string; display_name: string; leetcode_username?: string; solved_count: number; solved_this_week?: number; streak?: number; initials?: string; accent?: string };
+type AppSession = { id: string; email: string; profile_complete: boolean };
 type Modal = "signin" | "profile" | null;
 const questionKey = "track-dsa:questions";
 const profileKey = "track-dsa:profile";
 
 function initials(name: string) {
   return name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "DS";
-}
-
-function normalizeTitle(text: string) {
-  return text.toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
 function formatShortDate(date?: string | null) {
@@ -136,12 +131,7 @@ export default function Home() {
   const [modal, setModal] = useState<Modal>(null);
   const [questions, setQuestions] = useState<Question[]>(demoQuestions);
   const [profile, setProfile] = useState<UserProfile>(demoProfile);
-  const [session, setSession] = useState<Session | null>(null);
-  const [authReady, setAuthReady] = useState(false);
-  const [email, setEmail] = useState("");
-  const [otp, setOtp] = useState("");
-  const [otpSent, setOtpSent] = useState(false);
-  const [authBusy, setAuthBusy] = useState(false);
+  const [session, setSession] = useState<AppSession | null>(null);
   const [toast, setToast] = useState("");
   const [search, setSearch] = useState("");
   const [questionFilter, setQuestionFilter] = useState("All");
@@ -165,38 +155,17 @@ export default function Home() {
     window.setTimeout(() => setToast(""), 3500);
   }, []);
 
-  const loadSignedInData = useCallback(async (activeSession: Session) => {
-    const supabase = getSupabase();
-    if (!supabase) return;
-    setSession(activeSession);
-    const userId = activeSession.user.id;
-    const { data: savedProfile } = await supabase.from("profiles").select("*").eq("id", userId).maybeSingle();
-    const profileData: UserProfile = savedProfile ? {
-      id: userId,
-      display_name: savedProfile.display_name,
-      leetcode_username: savedProfile.leetcode_username,
-      gfg_username: savedProfile.gfg_username,
-      github_username: savedProfile.github_username,
-      daily_goal: savedProfile.daily_goal,
-      bio: savedProfile.bio,
-    } : {
-      ...demoProfile,
-      id: userId,
-      display_name: activeSession.user.email?.split("@")[0]?.replace(/[._-]/g, " ") ?? "New member",
-      leetcode_username: "", gfg_username: "", github_username: "",
-    };
-    if (!savedProfile) await supabase.from("profiles").upsert(profileData);
-    setProfile(profileData);
-    const [{ data: dbQuestions }, { data: solvedRows }, { data: leaders }] = await Promise.all([
-      supabase.from("problems").select("problem_key,title,platform,difficulty,topic,url,updated_at").order("title"),
-      supabase.from("solved_problems").select("problem_key,solved_at").eq("profile_id", userId),
-      supabase.from("leaderboard").select("id,display_name,leetcode_username,solved_count,solved_this_week").order("solved_count", { ascending: false }).limit(10),
-    ]);
-    if (dbQuestions?.length) {
-      const solvedMap = new Map((solvedRows ?? []).map((row) => [row.problem_key, row.solved_at]));
-      setQuestions(dbQuestions.map((item) => ({ ...item, platform: item.platform as Platform, difficulty: item.difficulty as Difficulty, solved: solvedMap.has(item.problem_key), solved_at: solvedMap.get(item.problem_key) })));
-    } else setQuestions([]);
-    if (leaders?.length) setLeaderboard(leaders);
+  const refreshDashboard = useCallback(async (): Promise<UserProfile | null> => {
+    const response = await fetch("/api/dashboard", { cache: "no-store" });
+    if (response.status === 401) { setSession(null); return null; }
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error ?? "Could not load your dashboard.");
+    const nextProfile = data.profile as UserProfile;
+    setSession({ id: nextProfile.id!, email: nextProfile.email ?? "", profile_complete: Boolean(nextProfile.profile_complete) });
+    setProfile({ ...demoProfile, ...nextProfile });
+    setQuestions((data.questions ?? []).map((item: Question) => ({ ...item, platform: item.platform as Platform, difficulty: item.difficulty as Difficulty })));
+    setLeaderboard((data.leaderboard ?? []).map((person: Leader) => ({ ...person, initials: initials(person.display_name), accent: "mint" })));
+    return nextProfile;
   }, []);
 
   useEffect(() => {
@@ -207,18 +176,10 @@ export default function Home() {
       if (savedQuestions) setQuestions(JSON.parse(savedQuestions) as Question[]);
       if (savedProfile) setProfile({ ...demoProfile, ...JSON.parse(savedProfile) as UserProfile });
     } catch { /* ignore a stale local cache */ }
-    const supabase = getSupabase();
-    if (!supabase) { setAuthReady(true); return; }
-    void supabase.auth.getSession().then(({ data }) => {
-      if (data.session) void loadSignedInData(data.session);
-      setAuthReady(true);
-    });
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      if (nextSession) void loadSignedInData(nextSession);
-      else setSession(null);
-    });
-    return () => listener.subscription.unsubscribe();
-  }, [loadSignedInData]);
+    void refreshDashboard().then((activeProfile) => {
+      if (activeProfile && !activeProfile.profile_complete) { setView("profile"); setModal("profile"); }
+    }).catch((error: Error) => notify(error.message));
+  }, [refreshDashboard, notify]);
 
   useEffect(() => {
     try {
@@ -278,16 +239,8 @@ export default function Home() {
     const changedAt = nextSolved ? new Date().toISOString() : null;
     setQuestions((current) => current.map((item) => item.problem_key === question.problem_key ? { ...item, solved: nextSolved, solved_at: changedAt } : item));
     if (session) {
-      const supabase = getSupabase();
-      if (supabase) {
-        if (nextSolved) {
-          const { error } = await supabase.from("solved_problems").upsert({ profile_id: session.user.id, problem_key: question.problem_key, solved_at: changedAt, source: "manual" }, { onConflict: "profile_id,problem_key" });
-          if (error) notify(`Saved on this device. Database: ${error.message}`);
-        } else {
-          const { error } = await supabase.from("solved_problems").delete().eq("profile_id", session.user.id).eq("problem_key", question.problem_key);
-          if (error) notify(`Updated on this device. Database: ${error.message}`);
-        }
-      }
+      const response = await fetch("/api/question-status", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ problem_key: question.problem_key, solved: nextSolved, solved_at: changedAt }) });
+      if (!response.ok) { const result = await response.json(); notify(result.error ?? "Could not save solve status."); void refreshDashboard(); }
     }
   };
 
@@ -305,25 +258,19 @@ export default function Home() {
     setPublicSolvedKeys([]);
     setPublicSolvedDates({});
     setPublicActivity({});
-    if (person.id && getSupabase()) {
-      const supabase = getSupabase()!;
-      const [{ data: record }, { data: statuses }] = await Promise.all([
-        supabase.from("profiles").select("id,display_name,leetcode_username,gfg_username,github_username,daily_goal,bio").eq("id", person.id).maybeSingle(),
-        supabase.from("solved_problems").select("problem_key,solved_at").eq("profile_id", person.id),
-      ]);
-      if (record) setPublicProfile(record as UserProfile);
-      if (statuses) {
+    if (person.id && session) {
+      const response = await fetch(`/api/profiles/${encodeURIComponent(person.id)}`);
+      const result = await response.json();
+      if (response.ok) {
+        setPublicProfile(result.profile as UserProfile);
+        const statuses = result.solved as { problem_key: string; solved_at: string | null }[];
         setPublicSolvedKeys(statuses.map((row) => row.problem_key));
         setPublicSolvedCount(statuses.length);
-        const dates = Object.fromEntries(statuses.map((row) => [row.problem_key, row.solved_at]));
-        setPublicSolvedDates(dates);
+        setPublicSolvedDates(Object.fromEntries(statuses.map((row) => [row.problem_key, row.solved_at])));
         const daily: Record<string, number> = {};
-        for (const row of statuses) if (row.solved_at) {
-          const day = dateKey(row.solved_at);
-          daily[day] = (daily[day] ?? 0) + 1;
-        }
+        for (const row of statuses) if (row.solved_at) { const day = dateKey(row.solved_at); daily[day] = (daily[day] ?? 0) + 1; }
         setPublicActivity(daily);
-      }
+      } else notify(result.error ?? "Could not load this profile.");
     } else {
       setPublicActivity(getDemoActivity());
     }
@@ -331,30 +278,30 @@ export default function Home() {
   };
 
   const saveProfile = async (next: UserProfile) => {
-    setProfile(next);
-    setModal(null);
     if (session) {
-      const supabase = getSupabase();
-      if (!supabase) { notify("Supabase is not configured, so the profile was saved on this device."); return; }
-      const { error } = await supabase.from("profiles").upsert({ ...next, id: session.user.id, updated_at: new Date().toISOString() });
-      if (error) notify(`Profile saved locally. Database: ${error.message}`);
-      else notify("Profile updated");
-    } else notify("Profile updated on this device");
+      const response = await fetch("/api/profile", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(next) });
+      const result = await response.json();
+      if (!response.ok) { notify(result.error ?? "Could not save your profile."); return; }
+      setProfile({ ...demoProfile, ...result.profile });
+      setSession((current) => current ? { ...current, profile_complete: true } : current);
+      setModal(null);
+      notify("Profile updated");
+      void refreshDashboard();
+    } else {
+      setProfile(next);
+      setModal(null);
+      notify("Profile updated on this device");
+    }
   };
 
   const syncSheet = async () => {
     if (!session) { setModal("signin"); notify("Sign in to sync the shared question sheet."); return; }
     setSyncing(true);
     try {
-      const response = await fetch("/api/sheet-sync", { method: "POST", headers: { authorization: `Bearer ${session.access_token}` } });
+      const response = await fetch("/api/sheet-sync", { method: "POST" });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? "Question sync failed.");
-      const supabase = getSupabase();
-      const { data, error } = await supabase!.from("problems").select("problem_key,title,platform,difficulty,topic,url,updated_at").order("title");
-      if (error) throw error;
-      const { data: statusRows } = await supabase!.from("solved_problems").select("problem_key,solved_at").eq("profile_id", session.user.id);
-      const solvedMap = new Map((statusRows ?? []).map((row) => [row.problem_key, row.solved_at]));
-      setQuestions((data ?? []).map((item) => ({ ...item, platform: item.platform as Platform, difficulty: item.difficulty as Difficulty, solved: solvedMap.has(item.problem_key), solved_at: solvedMap.get(item.problem_key) })));
+      await refreshDashboard();
       notify(`${result.synced} questions synced from your sheet`);
     } catch (error) { notify(error instanceof Error ? error.message : "Question sync failed."); }
     finally { setSyncing(false); }
@@ -366,30 +313,12 @@ export default function Home() {
     if (!questions.length) { notify("Sync the question sheet before syncing a profile."); return; }
     setSyncing(true);
     try {
-      const response = await fetch("/api/profile-sync", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ platform, username }) });
+      const response = await fetch("/api/profile-sync", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ platform }) });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? `${platform} sync failed.`);
-      const matched = new Map<string, string | null>();
-      const submitted = result.solved as { title: string; slug: string; url: string; solved_at: string | null }[];
-      const candidates = questions.filter((question) => question.platform === platform);
-      for (const answer of submitted) {
-        const answerSlug = answer.slug.toLowerCase().replace(/\/$/, "");
-        const match = candidates.find((question) => {
-          const qSlug = slugFromUrl(question.url).replace(/\/$/, "");
-          return (answerSlug && answerSlug === qSlug) || normalizeTitle(question.title) === normalizeTitle(answer.title);
-        });
-        if (match) matched.set(match.problem_key, answer.solved_at);
-      }
-      setQuestions((current) => current.map((q) => matched.has(q.problem_key) ? { ...q, solved: true, solved_at: matched.get(q.problem_key) } : q));
-      if (session && matched.size) {
-        const supabase = getSupabase();
-        const source = platform === "LeetCode" ? "leetcode" : "geeksforgeeks";
-        const rows = [...matched.entries()].map(([problem_key, solved_at]) => ({ profile_id: session.user.id, problem_key, solved_at, source }));
-        const { error } = await supabase!.from("solved_problems").upsert(rows, { onConflict: "profile_id,problem_key" });
-        if (error) throw error;
-      }
+      await refreshDashboard();
       const suffix = result.coverage === "recent-20" ? " (LeetCode exposes up to the 20 most recent accepted solves)" : "";
-      notify(`${matched.size} tracked ${platform} questions matched${suffix}`);
+      notify(`${result.matched} tracked ${platform} questions matched${suffix}`);
     } catch (error) { notify(error instanceof Error ? error.message : `${platform} sync failed.`); }
     finally { setSyncing(false); }
   };
@@ -398,7 +327,7 @@ export default function Home() {
 
   useEffect(() => {
     if (!session || !questions.length || (!profile.leetcode_username && !profile.gfg_username)) return;
-    const key = `${session.user.id}:${profile.leetcode_username}:${profile.gfg_username}:${questions.length}`;
+    const key = `${session.id}:${profile.leetcode_username}:${profile.gfg_username}:${questions.length}`;
     if (autoSyncKey.current === key) return;
     autoSyncKey.current = key;
     const timer = window.setTimeout(() => {
@@ -406,31 +335,10 @@ export default function Home() {
       if (profile.gfg_username) void syncProfileRef.current("GeeksforGeeks");
     }, 900);
     return () => window.clearTimeout(timer);
-  }, [session?.user.id, profile.leetcode_username, profile.gfg_username, questions.length]);
-
-  const sendOtp = async () => {
-    const supabase = getSupabase();
-    if (!supabase) { notify("Add your Supabase URL and anon key in .env to enable email OTP."); return; }
-    if (!email.trim()) { notify("Enter your email address first."); return; }
-    setAuthBusy(true);
-    const { error } = await supabase.auth.signInWithOtp({ email: email.trim(), options: { shouldCreateUser: true } });
-    setAuthBusy(false);
-    if (error) notify(error.message);
-    else { setOtpSent(true); notify("Your sign-in code is on its way."); }
-  };
-
-  const verifyOtp = async () => {
-    const supabase = getSupabase();
-    if (!supabase) return;
-    setAuthBusy(true);
-    const { data, error } = await supabase.auth.verifyOtp({ email: email.trim(), token: otp.trim(), type: "email" });
-    setAuthBusy(false);
-    if (error) notify(error.message);
-    else if (data.session) { await loadSignedInData(data.session); setModal(null); setOtpSent(false); setOtp(""); notify("You’re signed in"); }
-  };
+  }, [session?.id, profile.leetcode_username, profile.gfg_username, questions.length]);
 
   const signOut = async () => {
-    await getSupabase()?.auth.signOut();
+    await fetch("/api/auth/logout", { method: "POST" });
     setSession(null);
     setProfile(demoProfile);
     setQuestions(demoQuestions);
@@ -450,7 +358,7 @@ export default function Home() {
       <div className="brand"><span className="brand-mark"><Code2 size={18} strokeWidth={2.5} /></span><span>track<span className="brand-accent">dsa</span></span><button className="mobile-close icon-button" aria-label="Close navigation" onClick={() => setMobileNav(false)}><X size={18} /></button></div>
       <div className="workspace-label">WORKSPACE</div>
       <nav className="sidebar-nav">
-        {nav.map(({ id, label, icon: Icon }) => <button key={id} className={`nav-item ${view === id ? "active" : ""}`} onClick={() => { if (id === "profile") setPublicProfile(null); setView(id); setMobileNav(false); }}><Icon size={18} /><span>{label}</span>{id === "questions" && <span className="nav-count">{questions.length}</span>}</button>)}
+        {nav.map(({ id, label, icon: Icon }) => <button key={id} className={`nav-item ${view === id ? "active" : ""}`} onClick={() => { if (id === "profile") { setPublicProfile(null); setPublicSolvedCount(null); setPublicSolvedKeys([]); setPublicSolvedDates({}); setPublicActivity({}); } setView(id); setMobileNav(false); }}><Icon size={18} /><span>{label}</span>{id === "questions" && <span className="nav-count">{questions.length}</span>}</button>)}
       </nav>
       <div className="sidebar-divider" />
       <div className="workspace-label">YOUR PLATFORMS</div>
@@ -458,16 +366,17 @@ export default function Home() {
       <button className="platform-nav" onClick={() => { setView("profile"); setMobileNav(false); }}><span className="platform-logo gfg-logo">G</span><span>GeeksforGeeks</span><span className={`connection-dot ${profile.gfg_username ? "connected" : ""}`} /></button>
       <button className="platform-nav" onClick={() => { setView("profile"); setMobileNav(false); }}><span className="platform-logo gh-logo"><Github size={15} /></span><span>GitHub</span><span className={`connection-dot ${profile.github_username ? "connected" : ""}`} /></button>
       <div className="sidebar-spacer" />
+      <a className="admin-nav-link" href="/admin"><ShieldCheck size={14} />Admin console</a>
       <div className="sidebar-tip"><span className="tip-icon"><Sparkles size={16} /></span><strong>Small steps add up.</strong><p>Five focused problems a day makes a big difference.</p><div className="tip-progress"><span style={{ width: `${progress}%` }} /></div><small>{solvedToday} of {profile.daily_goal} done today</small></div>
-      <button className="user-switcher" onClick={() => session ? (setPublicProfile(null), setView("profile")) : setModal("signin")}>
+      <button className="user-switcher" onClick={() => session ? (setPublicProfile(null), setPublicSolvedCount(null), setPublicSolvedKeys([]), setPublicSolvedDates({}), setPublicActivity({}), setView("profile")) : setModal("signin")}>
         <span className="avatar avatar-mint">{initials(profile.display_name)}</span>
-        <span className="user-text"><strong>{profile.display_name}</strong><small>{session ? session.user.email : "Demo workspace"}</small></span>
+        <span className="user-text"><strong>{profile.display_name}</strong><small>{session ? session.email : "Demo workspace"}</small></span>
         <MoreHorizontal size={18} className="muted-icon" />
       </button>
     </aside>
 
     <section className="main-area">
-      <header className="topbar"><button className="mobile-menu icon-button" aria-label="Open navigation" onClick={() => setMobileNav(true)}><Menu size={20} /></button><div className="breadcrumb">Workspace <ChevronRight size={14} /><strong>{nav.find((item) => item.id === view)?.label}</strong></div><div className="top-actions"><div className="search-box top-search"><Search size={16} /><input aria-label="Search questions" placeholder="Search questions..." value={search} onChange={(event) => { setSearch(event.target.value); if (event.target.value) setView("questions"); }} /><kbd>⌘ K</kbd></div><button className="icon-button notification-button" aria-label="Notifications"><Bell size={18} /><span /></button><div className="top-divider" /><button className="avatar avatar-mint top-avatar" onClick={() => { setPublicProfile(null); setView("profile"); }} aria-label="Open profile">{initials(profile.display_name)}</button></div></header>
+      <header className="topbar"><button className="mobile-menu icon-button" aria-label="Open navigation" onClick={() => setMobileNav(true)}><Menu size={20} /></button><div className="breadcrumb">Workspace <ChevronRight size={14} /><strong>{nav.find((item) => item.id === view)?.label}</strong></div><div className="top-actions"><div className="search-box top-search"><Search size={16} /><input aria-label="Search questions" placeholder="Search questions..." value={search} onChange={(event) => { setSearch(event.target.value); if (event.target.value) setView("questions"); }} /><kbd>⌘ K</kbd></div><button className="icon-button notification-button" aria-label="Notifications"><Bell size={18} /><span /></button><div className="top-divider" /><button className="avatar avatar-mint top-avatar" onClick={() => { setPublicProfile(null); setPublicSolvedCount(null); setPublicSolvedKeys([]); setPublicSolvedDates({}); setPublicActivity({}); setView("profile"); }} aria-label="Open profile">{initials(profile.display_name)}</button></div></header>
 
       <div className="page-content">
         {view === "overview" && <>
@@ -476,9 +385,9 @@ export default function Home() {
           <section className="focus-card"><div className="focus-orb"><Target size={21} /></div><div className="focus-copy"><div className="focus-label">DAILY FOCUS <span className="focus-day">TODAY</span></div><h2>{solvedToday >= profile.daily_goal ? "Daily target complete. Nice work!" : `${profile.daily_goal - solvedToday} more ${profile.daily_goal - solvedToday === 1 ? "problem" : "problems"} to hit your daily goal`}</h2><p>Keep your momentum going. You’re building a habit that lasts.</p></div><div className="focus-progress"><div className="progress-ring" style={{ "--progress": `${progress}%` } as React.CSSProperties}><div><strong>{solvedToday}<span>/{profile.daily_goal}</span></strong><small>solved</small></div></div></div><div className="focus-separator" /><div className="focus-reward"><span className="reward-icon"><Flame size={19} fill="currentColor" /></span><div><strong>{solvedToday > 0 ? "You’re on a roll!" : "Your next streak starts now"}</strong><small>{solvedToday > 0 ? "One session at a time." : "Open a question and get started."}</small></div><button aria-label="View questions" onClick={() => setView("questions")}><ArrowRight size={17} /></button></div><div className="focus-decoration" /></section>
 
           <div className="stats-grid">
-            <div className="stat-card"><div className="stat-card-top"><span className="stat-icon green"><CheckCircle2 size={18} /></span><span className="stat-trend positive"><ArrowUpRight size={14} />12.8%</span></div><div className="stat-value">{solved.length}<span className="stat-unit"> / {questions.length}</span></div><div className="stat-label">Questions solved</div><div className="stat-foot">Across both platforms</div></div>
-            <div className="stat-card"><div className="stat-card-top"><span className="stat-icon orange"><Flame size={18} /></span><span className="stat-chip">Best: 21 days</span></div><div className="stat-value">{streak}<span className="stat-unit"> days</span></div><div className="stat-label">Current streak</div><div className="stat-foot">You’re building a habit</div></div>
-            <div className="stat-card"><div className="stat-card-top"><span className="stat-icon purple"><CalendarDays size={18} /></span><span className="stat-trend positive"><ArrowUpRight size={14} />This month</span></div><div className="stat-value">{solved.filter((q) => q.solved_at?.slice(0, 7) === todayKey().slice(0, 7)).length + 32}</div><div className="stat-label">Solved this month</div><div className="stat-foot">Keep up the great pace</div></div>
+            <div className="stat-card"><div className="stat-card-top"><span className="stat-icon green"><CheckCircle2 size={18} /></span><span className="stat-chip">Tracked list</span></div><div className="stat-value">{solved.length}<span className="stat-unit"> / {questions.length}</span></div><div className="stat-label">Questions solved</div><div className="stat-foot">Across both platforms</div></div>
+            <div className="stat-card"><div className="stat-card-top"><span className="stat-icon orange"><Flame size={18} /></span><span className="stat-chip">Current</span></div><div className="stat-value">{streak}<span className="stat-unit"> days</span></div><div className="stat-label">Current streak</div><div className="stat-foot">You’re building a habit</div></div>
+            <div className="stat-card"><div className="stat-card-top"><span className="stat-icon purple"><CalendarDays size={18} /></span><span className="stat-trend positive">This month</span></div><div className="stat-value">{solved.filter((q) => q.solved_at?.slice(0, 7) === todayKey().slice(0, 7)).length}</div><div className="stat-label">Solved this month</div><div className="stat-foot">Keep up the great pace</div></div>
             <div className="stat-card"><div className="stat-card-top"><span className="stat-icon blue"><Zap size={18} /></span><span className="stat-chip">Daily goal</span></div><div className="stat-value">{profile.daily_goal}<span className="stat-unit"> / day</span></div><div className="stat-label">Your target</div><div className="stat-foot"><button className="text-action" onClick={() => setModal("profile")}>Adjust goal <ArrowRight size={13} /></button></div></div>
           </div>
 
@@ -486,7 +395,7 @@ export default function Home() {
 
           <div className="dashboard-grid secondary-grid"><section className="panel recent-panel"><div className="panel-header"><div><h3>Recently solved</h3><p>Your latest wins, all in one place.</p></div><button className="link-button" onClick={() => { setView("questions"); setQuestionFilter("Solved"); }}>View all <ArrowRight size={14} /></button></div><div className="recent-list">{recent.length ? recent.map((q) => <div className="recent-row" key={q.problem_key}><span className={`recent-check ${q.difficulty.toLowerCase()}`}><Check size={15} /></span><div className="recent-question"><strong>{q.title}</strong><span>{q.topic} <i /> {q.platform}</span></div><DifficultyBadge difficulty={q.difficulty} /><time>{formatShortDate(q.solved_at)}</time></div>) : <div className="empty-state">Mark your first solved question to see it here.</div>}</div></section><section className="panel platform-panel"><div className="panel-header"><div><h3>Your platforms</h3><p>Profiles connected to your tracker</p></div><button className="icon-button small-icon" onClick={() => setModal("profile")} aria-label="Edit linked platforms"><Settings2 size={16} /></button></div><div className="connected-list"><div className="connected-row"><span className="platform-logo lc-logo">L</span><div className="connected-copy"><strong>LeetCode</strong><small>{profile.leetcode_username ? `@${profile.leetcode_username}` : "Add your username"}</small></div>{profile.leetcode_username ? <button className="sync-mini" onClick={() => syncProfile("LeetCode")} disabled={syncing}>Sync <ArrowUpRight size={13} /></button> : <button className="connect-button" onClick={() => setModal("profile")}>Connect</button>}</div><div className="connected-row"><span className="platform-logo gfg-logo">G</span><div className="connected-copy"><strong>GeeksforGeeks</strong><small>{profile.gfg_username ? `@${profile.gfg_username}` : "Add your username"}</small></div>{profile.gfg_username ? <button className="sync-mini" onClick={() => syncProfile("GeeksforGeeks")} disabled={syncing}>Sync <ArrowUpRight size={13} /></button> : <button className="connect-button" onClick={() => setModal("profile")}>Connect</button>}</div><div className="connected-row"><span className="platform-logo gh-logo"><Github size={15} /></span><div className="connected-copy"><strong>GitHub</strong><small>{profile.github_username ? `@${profile.github_username}` : "Add your username"}</small></div>{profile.github_username ? <button className="sync-mini" onClick={() => setView("profile")}>History <ArrowUpRight size={13} /></button> : <button className="connect-button" onClick={() => setModal("profile")}>Connect</button>}</div></div><button className="platform-add" onClick={() => setModal("profile")}><Plus size={14} /> Manage profiles</button></section></div>
 
-          <div className="dashboard-bottom"><span><ShieldCheck size={14} />Your solving journey is private to you</span><button onClick={() => notify("Sheet sync checks for new questions from the connected Google Sheet.")}><CircleHelp size={14} />How does syncing work?</button></div>
+          <div className="dashboard-bottom"><span><ShieldCheck size={14} />Your profile is visible to signed-in members</span><button onClick={() => notify("We check public accepted submissions on LeetCode (up to the latest 20) and a community GFG solved-list API, then match problem URLs or titles to your shared sheet.")}><CircleHelp size={14} />How does solve syncing work?</button></div>
         </>}
 
         {view === "questions" && <>
@@ -506,7 +415,7 @@ export default function Home() {
             <div><div className="eyebrow"><span className="live-dot" />YOUR PUBLIC PROFILE</div><h1>{publicProfile ? "Member profile" : "Profile"}</h1><p className="heading-subtitle">Your progress, your story. Share it with the community.</p></div>
             <div className="heading-actions">
               {publicProfile ? (
-                <button className="button button-secondary" onClick={() => setPublicProfile(null)}><ChevronLeft size={15} />My profile</button>
+                <button className="button button-secondary" onClick={() => { setPublicProfile(null); setPublicSolvedCount(null); setPublicSolvedKeys([]); setPublicSolvedDates({}); setPublicActivity({}); }}><ChevronLeft size={15} />My profile</button>
               ) : (
                 <>
                   <button className="button button-secondary" onClick={() => setModal("profile")}><Settings2 size={16} />Edit profile</button>
@@ -524,17 +433,50 @@ export default function Home() {
     </section>
 
     {toast && <div className="toast"><span className="toast-mark"><Check size={15} /></span>{toast}<button onClick={() => setToast("")} aria-label="Dismiss notification"><X size={14} /></button></div>}
-    {modal === "signin" && <SignInModal close={() => { setModal(null); setOtpSent(false); }} email={email} setEmail={setEmail} otp={otp} setOtp={setOtp} otpSent={otpSent} busy={authBusy} sendOtp={sendOtp} verifyOtp={verifyOtp} />}
+    {modal === "signin" && <SignInModal close={() => setModal(null)} onSignedIn={async () => {
+      setModal(null);
+      const activeProfile = await refreshDashboard();
+      if (activeProfile && !activeProfile.profile_complete) { setView("profile"); setModal("profile"); }
+      notify("You’re signed in");
+    }} />}
     {modal === "profile" && <ProfileModal profile={profile} close={() => setModal(null)} save={saveProfile} signedIn={Boolean(session)} signIn={() => setModal("signin")} />}
   </main>;
 }
 
-function SignInModal({ close, email, setEmail, otp, setOtp, otpSent, busy, sendOtp, verifyOtp }: { close: () => void; email: string; setEmail: (value: string) => void; otp: string; setOtp: (value: string) => void; otpSent: boolean; busy: boolean; sendOtp: () => void; verifyOtp: () => void }) {
-  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}><div className="modal-card signin-card"><button className="modal-close icon-button" onClick={close} aria-label="Close"><X size={18} /></button><span className="modal-icon"><Code2 size={20} /></span><div className="modal-kicker">YOUR JOURNEY, SAVED</div><h2>{otpSent ? "Check your inbox" : "Welcome to trackdsa"}</h2><p>{otpSent ? `Enter the one-time code we sent to ${email}.` : "Sign in with a one-time email code to save your progress and join the leaderboard."}</p><label className="form-label">Email address<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" autoComplete="email" /></label>{otpSent && <label className="form-label">One-time code<input value={otp} onChange={(event) => setOtp(event.target.value)} placeholder="Enter your code" inputMode="numeric" autoComplete="one-time-code" /></label>}<button className="button button-primary modal-submit" disabled={busy} onClick={otpSent ? verifyOtp : sendOtp}>{busy ? <LoaderCircle className="spin" size={16} /> : <>{otpSent ? <ShieldCheck size={16} /> : <ArrowRight size={16} />}{otpSent ? "Verify and continue" : "Continue with email"}</>}</button><div className="modal-privacy"><ShieldCheck size={13} />No password needed. Your email stays private.</div></div></div>;
+function SignInModal({ close, onSignedIn }: { close: () => void; onSignedIn: () => Promise<void> }) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [step, setStep] = useState<"email" | "password" | "setup">("email");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const lookup = async () => {
+    setBusy(true); setError("");
+    try {
+      const response = await fetch("/api/auth/lookup", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Could not find your account.");
+      setStep(result.mode === "setup" ? "setup" : "password");
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not check this account."); }
+    finally { setBusy(false); }
+  };
+  const submit = async () => {
+    setBusy(true); setError("");
+    try {
+      if (step === "setup" && password !== confirm) throw new Error("The passwords do not match.");
+      const endpoint = step === "setup" ? "/api/auth/first-password" : "/api/auth/login";
+      const response = await fetch(endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Could not sign in.");
+      await onSignedIn();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not sign in."); }
+    finally { setBusy(false); }
+  };
+  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}><div className="modal-card signin-card"><button className="modal-close icon-button" onClick={close} aria-label="Close"><X size={18} /></button><span className="modal-icon"><Code2 size={20} /></span><div className="modal-kicker">YOUR JOURNEY, SAVED</div><h2>{step === "setup" ? "Set your password" : step === "password" ? "Welcome back" : "Welcome to trackdsa"}</h2><p>{step === "email" ? "Enter the email address the admin added for you." : step === "setup" ? "Choose a password for your invited account, then finish setting up your profile." : "Enter your password to continue to your DSA tracker."}</p><label className="form-label">Email address<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" autoComplete="email" readOnly={step !== "email"} /></label>{step !== "email" && <label className="form-label">Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder={step === "setup" ? "At least 10 characters" : "Your password"} autoComplete={step === "setup" ? "new-password" : "current-password"} /></label>}{step === "setup" && <label className="form-label">Confirm password<input type="password" value={confirm} onChange={(event) => setConfirm(event.target.value)} placeholder="Type it again" autoComplete="new-password" /></label>}{error && <p className="auth-error" role="alert">{error}</p>}<button className="button button-primary modal-submit" disabled={busy} onClick={() => void (step === "email" ? lookup() : submit())}>{busy ? <LoaderCircle className="spin" size={16} /> : <>{step === "email" ? <ArrowRight size={16} /> : <ShieldCheck size={16} />}{step === "email" ? "Continue with email" : step === "setup" ? "Set password" : "Sign in"}</>}</button>{step !== "email" && <button className="link-button auth-back" onClick={() => { setStep("email"); setPassword(""); setConfirm(""); }}>Use a different email</button>}<div className="modal-privacy"><ShieldCheck size={13} />Accounts are created by your trackdsa admin.</div></div></div>;
 }
 
 function ProfileModal({ profile, close, save, signedIn, signIn }: { profile: UserProfile; close: () => void; save: (profile: UserProfile) => void; signedIn: boolean; signIn: () => void }) {
   const [draft, setDraft] = useState(profile);
   const update = (key: keyof UserProfile, value: string | number) => setDraft((current) => ({ ...current, [key]: value }));
-  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}><div className="modal-card profile-modal"><button className="modal-close icon-button" onClick={close} aria-label="Close"><X size={18} /></button><span className="modal-icon"><UserRound size={19} /></span><div className="modal-kicker">MAKE IT YOURS</div><h2>Edit your profile</h2><p>Your linked usernames help us find your public solving history.</p><label className="form-label">Display name<input value={draft.display_name} onChange={(event) => update("display_name", event.target.value)} placeholder="Your name" /></label><div className="form-two"><label className="form-label"><span><b className="label-logo lc-logo">L</b>LeetCode username</span><input value={draft.leetcode_username} onChange={(event) => update("leetcode_username", event.target.value)} placeholder="username" /></label><label className="form-label"><span><b className="label-logo gfg-logo">G</b>GeeksforGeeks username</span><input value={draft.gfg_username} onChange={(event) => update("gfg_username", event.target.value)} placeholder="username" /></label></div><label className="form-label"><span><Github size={15} />GitHub username</span><input value={draft.github_username} onChange={(event) => update("github_username", event.target.value)} placeholder="username" /></label><label className="form-label">Daily target<div className="target-input"><input type="number" min={1} max={50} value={draft.daily_goal} onChange={(event) => update("daily_goal", Math.max(1, Math.min(50, Number(event.target.value))))} /><span>questions per day</span></div></label><label className="form-label">About you<textarea value={draft.bio ?? ""} onChange={(event) => update("bio", event.target.value)} placeholder="A short line about your journey" rows={2} /></label>{!signedIn && <div className="modal-callout"><ShieldCheck size={15} /><span>Demo changes stay on this device. <button onClick={signIn}>Create an account</button> to save and share your profile.</span></div>}<div className="modal-actions"><button className="button button-secondary" onClick={close}>Cancel</button><button className="button button-primary" onClick={() => save({ ...draft, display_name: draft.display_name.trim() || "New member" })}><Check size={15} />Save profile</button></div></div></div>;
+  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}><div className="modal-card profile-modal"><button className="modal-close icon-button" onClick={close} aria-label="Close"><X size={18} /></button><span className="modal-icon"><UserRound size={19} /></span><div className="modal-kicker">MAKE IT YOURS</div><h2>{profile.profile_complete === false ? "Complete your profile" : "Edit your profile"}</h2><p>Your linked usernames help us find your public solving history.</p><label className="form-label">Display name<input value={draft.display_name} onChange={(event) => update("display_name", event.target.value)} placeholder="Your name" /></label><div className="form-two"><label className="form-label"><span><b className="label-logo lc-logo">L</b>LeetCode username</span><input value={draft.leetcode_username} onChange={(event) => update("leetcode_username", event.target.value)} placeholder="username" /></label><label className="form-label"><span><b className="label-logo gfg-logo">G</b>GeeksforGeeks username</span><input value={draft.gfg_username} onChange={(event) => update("gfg_username", event.target.value)} placeholder="username" /></label></div><label className="form-label"><span><Github size={15} />GitHub username</span><input value={draft.github_username} onChange={(event) => update("github_username", event.target.value)} placeholder="username" /></label><label className="form-label">Daily target<div className="target-input"><input type="number" min={1} max={50} value={draft.daily_goal} onChange={(event) => update("daily_goal", Math.max(1, Math.min(50, Number(event.target.value))))} /><span>questions per day</span></div></label><label className="form-label">About you<textarea value={draft.bio ?? ""} onChange={(event) => update("bio", event.target.value)} placeholder="A short line about your journey" rows={2} /></label>{!signedIn && <div className="modal-callout"><ShieldCheck size={15} /><span>Demo changes stay on this device. <button onClick={signIn}>Create an account</button> to save and share your profile.</span></div>}<div className="modal-actions"><button className="button button-secondary" onClick={close}>Cancel</button><button className="button button-primary" onClick={() => save({ ...draft, display_name: draft.display_name.trim() || "New member" })}><Check size={15} />Save profile</button></div></div></div>;
 }

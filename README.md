@@ -1,22 +1,29 @@
 # Track DSA
 
-A dark-first DSA practice tracker for LeetCode and GeeksforGeeks. It includes email OTP sign-in, public profiles, a shared leaderboard, question imports from Google Sheets, platform sync, a daily goal, difficulty breakdowns, and activity heatmaps.
+A dark-first DSA practice tracker for LeetCode and GeeksforGeeks. It includes admin-managed accounts, public member profiles, a leaderboard, Google Sheets imports, platform solve syncing, a daily target, difficulty charts, and activity heatmaps.
 
 ## Run locally
 
 1. Install Node.js 20.9 or newer.
-2. Copy the values you need from `.env.example` into `.env`.
-3. Run `npm install`, then `npm run dev` and open <http://localhost:3000>.
-4. Set up the database with [`supabase/schema.sql`](./supabase/schema.sql).
+2. Add credentials to `.env` using `.env.example` as a guide.
+3. Create a Neon project and run [`neon/schema.sql`](./neon/schema.sql) in its SQL editor.
+4. Run `npm install`, then `npm run dev` and open <http://localhost:3000>.
+5. Open <http://localhost:3000/admin> and sign in with `ADMIN_USERNAME` and `ADMIN_PASSWORD` to invite members by email.
 
-The interface has a demo mode when Supabase is not configured, so you can explore the dashboard before connecting credentials.
+The requested admin credentials are set in the local ignored `.env`. For a deployed site, configure separate admin credentials and secrets in the hosting provider’s environment settings.
 
-## Connect the services
+## Accounts and profiles
 
-- **Supabase:** create a project, enable email OTP under Authentication, set the email template to include `{{ .Token }}`, and add the project URL, anon key, and service role key. The service role key stays on the server. Run the SQL schema in the Supabase SQL editor.
-- **Google Sheets:** the source sheet is private to its current account. Create a Google service account, share the sheet with its email as a Viewer, and paste the service account JSON into `GOOGLE_SERVICE_ACCOUNT_JSON`. Or publish the sheet as CSV and set `GOOGLE_SHEET_CSV_URL`. New rows sync on a schedule after deployment and when a signed-in user selects **Sync now**.
-- **LeetCode:** add the public username in Profile. The public endpoint exposes recent accepted submissions (up to 20), which are matched against imported LeetCode questions.
-- **GeeksforGeeks:** add the public profile username in Profile. Sync currently uses the community [GFG Stats API](https://gfg-stats.tashif.codes/) to match solved questions; it can change independently of this app.
-- **GitHub:** add the public username in Profile to show a heatmap of recent public events. GitHub’s public events endpoint has a limited history window. `GITHUB_TOKEN` is optional and remains server-only.
+There is no OTP or email delivery in this version. An admin adds an email in `/admin`; share the app URL and that email with the member. On first sign-in, they set a password and complete their profile. Since email ownership is not verified, only invite people using an email address you have already confirmed with them.
 
-`.env` is ignored by git. Use `.env.example` as the credential checklist; never commit real keys.
+## Services and solve detection
+
+- **Neon:** holds users, imported questions, and each member’s solve history. Browser requests go through server routes; `DATABASE_URL` stays server-side.
+- **Google Sheets:** set `GOOGLE_SHEET_ID` and `GOOGLE_SHEET_GID`. Create a Google service account, share the sheet with its email as a Viewer, then add the JSON credentials to `GOOGLE_SERVICE_ACCOUNT_JSON`. You can publish a CSV and set `GOOGLE_SHEET_CSV_URL` instead. The importer reads `question`/`title`, `platform`/`site`, `difficulty`, `topic`/`tag`, and `url`/`link` columns. A signed-in member can sync immediately; `vercel.json` schedules a fetch each hour on Vercel. Set `CRON_SECRET` in the deployment environment.
+- **LeetCode:** the server requests the public recent accepted submission list for the saved username, then matches problem slugs (and titles as fallback) against the sheet. The public feed provides up to 20 recent accepted solves, so old solves outside that window are not discoverable through this method.
+- **GeeksforGeeks:** the server reads the public solved-problem list through the community [GFG Stats API](https://gfg-stats.tashif.codes/) and matches problem URLs/slugs or titles against the sheet. This is not an official GFG API and may change independently.
+- **GitHub:** the profile page displays recent public event activity for the linked username. `GITHUB_TOKEN` is optional and used only on the server for higher public API limits.
+
+An automatic platform sync runs after a signed-in user connects a username or imports questions. They can also trigger a sync manually. Matching marks only questions present in the shared tracker; it does not import every problem from a platform account.
+
+`.env` is ignored by git. Never commit real keys or credentials.

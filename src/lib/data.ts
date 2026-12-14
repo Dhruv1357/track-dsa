@@ -14,6 +14,8 @@ export type Question = {
 
 export type UserProfile = {
   id?: string;
+  email?: string;
+  profile_complete?: boolean;
   display_name: string;
   leetcode_username: string;
   gfg_username: string;
