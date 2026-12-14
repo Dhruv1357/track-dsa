@@ -3,14 +3,16 @@
 import {
   Activity, ArrowDownRight, ArrowRight, ArrowUpRight, Bell, BookOpen, CalendarDays,
   Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Code2,
-  Flame, Github, LayoutDashboard, ListFilter, LoaderCircle, LogIn, LogOut, Menu,
+  Flame, Github, Grid2X2, LayoutDashboard, Layers3, ListFilter, LoaderCircle, LogIn, LogOut, Menu,
   MoreHorizontal, PieChart, Plus, Search, Settings2, ShieldCheck, Sparkles, Target,
   Trophy, UserRound, Users, X, Zap,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { demoLeaderboard, demoProfile, demoQuestions, todayKey, type Difficulty, type Platform, type Question, type UserProfile } from "@/lib/data";
+import SpotlightCard from "@/components/react-bits/SpotlightCard";
 
-type View = "overview" | "questions" | "leaderboard" | "profile";
+type View = "overview" | "questions" | "topics" | "leaderboard" | "profile";
+type TopicGroup = { topic: string; questions: Question[]; solved: number; easy: number; medium: number; hard: number };
 type Leader = { id?: string; display_name: string; leetcode_username?: string; solved_count: number; solved_this_week?: number; streak?: number; initials?: string; accent?: string };
 type AppSession = { id: string; email: string; profile_complete: boolean };
 type Modal = "signin" | "profile" | null;
@@ -134,6 +136,8 @@ export default function Home() {
   const [session, setSession] = useState<AppSession | null>(null);
   const [toast, setToast] = useState("");
   const [search, setSearch] = useState("");
+  const [topicSearch, setTopicSearch] = useState("");
+  const [selectedTopic, setSelectedTopic] = useState<string | null>(null);
   const [questionFilter, setQuestionFilter] = useState("All");
   const [platformFilter, setPlatformFilter] = useState("All platforms");
   const [syncing, setSyncing] = useState(false);
@@ -233,6 +237,28 @@ export default function Home() {
     const matchesPlatform = platformFilter === "All platforms" || q.platform === platformFilter;
     return matchesSearch && matchesStatus && matchesPlatform;
   });
+  const topicGroups = useMemo<TopicGroup[]>(() => {
+    const groups = new Map<string, Question[]>();
+    for (const question of questions) {
+      const topic = question.topic?.trim() || "Uncategorized";
+      const items = groups.get(topic);
+      if (items) items.push(question);
+      else groups.set(topic, [question]);
+    }
+    return [...groups.entries()].map(([topic, items]) => ({
+      topic,
+      questions: items,
+      solved: items.filter((question) => question.solved).length,
+      easy: items.filter((question) => question.difficulty === "Easy").length,
+      medium: items.filter((question) => question.difficulty === "Medium").length,
+      hard: items.filter((question) => question.difficulty === "Hard").length,
+    })).sort((a, b) => b.questions.length - a.questions.length || a.topic.localeCompare(b.topic));
+  }, [questions]);
+  const visibleTopicGroups = topicGroups.filter((group) => group.topic.toLowerCase().includes(topicSearch.trim().toLowerCase()));
+  const activeTopic = selectedTopic ? topicGroups.find((group) => group.topic === selectedTopic) ?? null : null;
+  const topicQuestionList = (activeTopic?.questions ?? []).filter((question) =>
+    `${question.title} ${question.platform} ${question.difficulty}`.toLowerCase().includes(topicSearch.trim().toLowerCase()),
+  );
 
   const persistQuestionToggle = async (question: Question) => {
     const nextSolved = !question.solved;
@@ -349,6 +375,7 @@ export default function Home() {
   const nav = [
     { id: "overview" as const, label: "Overview", icon: LayoutDashboard },
     { id: "questions" as const, label: "Questions", icon: BookOpen },
+    { id: "topics" as const, label: "Topics", icon: Grid2X2 },
     { id: "leaderboard" as const, label: "Leaderboard", icon: Trophy },
     { id: "profile" as const, label: "My profile", icon: UserRound },
   ];
@@ -358,7 +385,7 @@ export default function Home() {
       <div className="brand"><span className="brand-mark"><Code2 size={18} strokeWidth={2.5} /></span><span>track<span className="brand-accent">dsa</span></span><button className="mobile-close icon-button" aria-label="Close navigation" onClick={() => setMobileNav(false)}><X size={18} /></button></div>
       <div className="workspace-label">WORKSPACE</div>
       <nav className="sidebar-nav">
-        {nav.map(({ id, label, icon: Icon }) => <button key={id} className={`nav-item ${view === id ? "active" : ""}`} onClick={() => { if (id === "profile") { setPublicProfile(null); setPublicSolvedCount(null); setPublicSolvedKeys([]); setPublicSolvedDates({}); setPublicActivity({}); } setView(id); setMobileNav(false); }}><Icon size={18} /><span>{label}</span>{id === "questions" && <span className="nav-count">{questions.length}</span>}</button>)}
+        {nav.map(({ id, label, icon: Icon }) => <button key={id} className={`nav-item ${view === id ? "active" : ""}`} onClick={() => { if (id === "profile") { setPublicProfile(null); setPublicSolvedCount(null); setPublicSolvedKeys([]); setPublicSolvedDates({}); setPublicActivity({}); } if (id === "topics") { setSelectedTopic(null); setTopicSearch(""); } setView(id); setMobileNav(false); }}><Icon size={18} /><span>{label}</span>{id === "questions" && <span className="nav-count">{questions.length}</span>}{id === "topics" && <span className="nav-count">{topicGroups.length}</span>}</button>)}
       </nav>
       <div className="sidebar-divider" />
       <div className="workspace-label">YOUR PLATFORMS</div>
@@ -382,7 +409,9 @@ export default function Home() {
         {view === "overview" && <>
           <div className="page-heading overview-heading"><div><div className="eyebrow"><span className="live-dot" />YOUR PERSONAL DSA SPACE</div><h1>Good to see you, {profile.display_name.split(" ")[0]} <span className="wave">✦</span></h1><p className="heading-subtitle">A little progress each day adds up to big results.</p></div><div className="heading-actions"><div className="date-chip"><CalendarDays size={15} />{today || "Today"}</div><button className="button button-primary" onClick={syncSheet} disabled={syncing}><span>{syncing ? <LoaderCircle className="spin" size={16} /> : <Activity size={16} />}</span>{syncing ? "Syncing…" : "Sync now"}</button></div></div>
 
-          <section className="focus-card"><div className="focus-orb"><Target size={21} /></div><div className="focus-copy"><div className="focus-label">DAILY FOCUS <span className="focus-day">TODAY</span></div><h2>{solvedToday >= profile.daily_goal ? "Daily target complete. Nice work!" : `${profile.daily_goal - solvedToday} more ${profile.daily_goal - solvedToday === 1 ? "problem" : "problems"} to hit your daily goal`}</h2><p>Keep your momentum going. You’re building a habit that lasts.</p></div><div className="focus-progress"><div className="progress-ring" style={{ "--progress": `${progress}%` } as React.CSSProperties}><div><strong>{solvedToday}<span>/{profile.daily_goal}</span></strong><small>solved</small></div></div></div><div className="focus-separator" /><div className="focus-reward"><span className="reward-icon"><Flame size={19} fill="currentColor" /></span><div><strong>{solvedToday > 0 ? "You’re on a roll!" : "Your next streak starts now"}</strong><small>{solvedToday > 0 ? "One session at a time." : "Open a question and get started."}</small></div><button aria-label="View questions" onClick={() => setView("questions")}><ArrowRight size={17} /></button></div><div className="focus-decoration" /></section>
+          <SpotlightCard className="focus-card" spotlightColor="#ff9c57" intensity={0.2} spotlightSize={240} softness={0.88} borderGlow={0.16} proximity={120} flare={false}>
+            <div className="focus-orb"><Target size={21} /></div><div className="focus-copy"><div className="focus-label">DAILY FOCUS <span className="focus-day">TODAY</span></div><h2>{solvedToday >= profile.daily_goal ? "Daily target complete. Nice work!" : `${profile.daily_goal - solvedToday} more ${profile.daily_goal - solvedToday === 1 ? "problem" : "problems"} to hit your daily goal`}</h2><p>Keep your momentum going. You’re building a habit that lasts.</p></div><div className="focus-progress"><div className="progress-ring" style={{ "--progress": `${progress}%` } as React.CSSProperties}><div><strong>{solvedToday}<span>/{profile.daily_goal}</span></strong><small>solved</small></div></div></div><div className="focus-separator" /><div className="focus-reward"><span className="reward-icon"><Flame size={19} fill="currentColor" /></span><div><strong>{solvedToday > 0 ? "You’re on a roll!" : "Your next streak starts now"}</strong><small>{solvedToday > 0 ? "One session at a time." : "Open a question and get started."}</small></div><button aria-label="View questions" onClick={() => setView("questions")}><ArrowRight size={17} /></button></div><div className="focus-decoration" />
+          </SpotlightCard>
 
           <div className="stats-grid">
             <div className="stat-card"><div className="stat-card-top"><span className="stat-icon green"><CheckCircle2 size={18} /></span><span className="stat-chip">Tracked list</span></div><div className="stat-value">{solved.length}<span className="stat-unit"> / {questions.length}</span></div><div className="stat-label">Questions solved</div><div className="stat-foot">Across both platforms</div></div>
@@ -402,6 +431,28 @@ export default function Home() {
           <div className="page-heading"><div><div className="eyebrow"><span className="live-dot" />YOUR QUESTION BANK</div><h1>Questions <span className="count-chip">{questions.length}</span></h1><p className="heading-subtitle">One list for every problem you’re working through.</p></div><div className="heading-actions"><button className="button button-secondary" onClick={syncSheet} disabled={syncing}><Activity size={16} />{syncing ? "Syncing…" : "Sync sheet"}</button></div></div>
           <section className="panel questions-panel"><div className="question-toolbar"><div className="question-tabs">{["All", "To do", "Solved"].map((filter) => <button key={filter} onClick={() => setQuestionFilter(filter)} className={questionFilter === filter ? "selected" : ""}>{filter}{filter === "All" ? <span>{questions.length}</span> : filter === "Solved" ? <span>{solved.length}</span> : <span>{questions.length - solved.length}</span>}</button>)}</div><div className="question-tools"><label className="search-box question-search"><Search size={15} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Find a question..." /></label><label className="filter-select"><ListFilter size={15} /><select aria-label="Filter by platform" value={platformFilter} onChange={(event) => setPlatformFilter(event.target.value)}><option>All platforms</option><option>LeetCode</option><option>GeeksforGeeks</option></select><ChevronDown size={13} /></label></div></div><div className="table-scroll"><table className="questions-table"><thead><tr><th>QUESTION</th><th>PLATFORM</th><th>DIFFICULTY</th><th>TOPIC</th><th>STATUS</th><th /></tr></thead><tbody>{filteredQuestions.map((q) => <tr key={q.problem_key}><td><a className="question-title" href={q.url} target="_blank" rel="noreferrer">{q.title}<ArrowUpRight size={13} /></a></td><td><PlatformBadge platform={q.platform} /></td><td><DifficultyBadge difficulty={q.difficulty} /></td><td><span className="topic-tag">{q.topic}</span></td><td>{q.solved ? <span className="status-solved"><CheckCircle2 size={14} />Solved</span> : <span className="status-todo"><span />To do</span>}</td><td><button className={`mark-button ${q.solved ? "marked" : ""}`} onClick={() => void persistQuestionToggle(q)}>{q.solved ? <><Check size={14} />Solved</> : <><Plus size={14} />Mark solved</>}</button></td></tr>)}</tbody></table>{!filteredQuestions.length && <div className="empty-state table-empty">No questions match those filters.</div>}</div><div className="table-footer"><span>Showing <strong>{filteredQuestions.length}</strong> of {questions.length} questions</span><button onClick={syncSheet}><Activity size={14} /> Sync latest from sheet</button></div></section>
           <div className="inline-note"><Sparkles size={16} /><span><strong>New questions appear here automatically.</strong> Your Google Sheet sync checks for new rows once an hour.</span><button onClick={() => notify("The sheet importer supports question/title, platform/site, difficulty, topic/tag and url/link columns.")}>Sheet format <ArrowRight size={13} /></button></div>
+        </>}
+
+        {view === "topics" && <>
+          <div className="page-heading topics-heading"><div><div className="eyebrow"><span className="live-dot" />PRACTICE WITH A PLAN</div><h1>{activeTopic ? activeTopic.topic : "Explore topics"}{activeTopic && <span className="count-chip">{activeTopic.questions.length}</span>}</h1><p className="heading-subtitle">{activeTopic ? "Build confidence one pattern at a time." : "Choose a topic to find the right problem for your next session."}</p></div><div className="heading-actions">{activeTopic ? <button className="button button-secondary" onClick={() => { setSelectedTopic(null); setTopicSearch(""); }}><ChevronLeft size={15} />All topics</button> : <button className="button button-secondary" onClick={syncSheet} disabled={syncing}><Activity size={16} />{syncing ? "Syncing…" : "Sync sheet"}</button>}</div></div>
+
+          {!activeTopic ? <>
+            <section className="topics-overview-banner"><div className="topics-banner-icon"><Layers3 size={21} /></div><div className="topics-banner-copy"><span>YOUR PRACTICE MAP</span><h2>{topicGroups.length} topics, one clear next step.</h2><p>Find a pattern, work through its questions, and watch your progress grow.</p></div><div className="topics-banner-stats"><div><strong>{questions.length}</strong><span>questions</span></div><div><strong>{solved.length}</strong><span>solved</span></div><div><strong>{Math.max(0, questions.length - solved.length)}</strong><span>to explore</span></div></div></section>
+            <div className="topics-toolbar"><div><h2>All topics <span>{visibleTopicGroups.length}</span></h2><p>Sorted by number of questions</p></div><label className="search-box topic-search"><Search size={15} /><input value={topicSearch} onChange={(event) => setTopicSearch(event.target.value)} placeholder="Find a topic..." aria-label="Find a topic" /></label></div>
+            {visibleTopicGroups.length ? <div className="topics-grid">{visibleTopicGroups.map((group, index) => {
+              const ratio = Math.round((group.solved / Math.max(1, group.questions.length)) * 100);
+              return <SpotlightCard key={group.topic} className={`topic-card topic-tone-${index % 4}`} spotlightColor={index % 2 ? "#ffc46a" : "#ff9c57"} intensity={0.2} spotlightSize={215} softness={0.9} borderGlow={0.18} proximity={105} flare={false} role="button" tabIndex={0} aria-label={`${group.topic}: ${group.solved} of ${group.questions.length} solved`} onClick={() => { setSelectedTopic(group.topic); setTopicSearch(""); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedTopic(group.topic); setTopicSearch(""); } }}>
+                <div className="topic-card-top"><span className="topic-card-icon"><Layers3 size={18} /></span><span className="topic-card-arrow"><ArrowUpRight size={16} /></span></div>
+                <h3>{group.topic}</h3><p className="topic-card-count">{group.questions.length} {group.questions.length === 1 ? "question" : "questions"} in your bank</p>
+                <div className="topic-difficulty-counts"><span className="easy-text">{group.easy} easy</span><span className="medium-text">{group.medium} medium</span><span className="hard-text">{group.hard} hard</span></div>
+                <div className="topic-progress-track"><span style={{ width: `${ratio}%` }} /></div>
+                <div className="topic-card-footer"><span><CheckCircle2 size={14} />{group.solved} solved</span><strong>View questions <ArrowRight size={14} /></strong></div>
+              </SpotlightCard>;
+            })}</div> : <div className="panel topics-empty"><span className="topics-empty-icon"><Grid2X2 size={20} /></span><strong>{topicGroups.length ? "No topics match that search" : "Your topic map is ready to fill"}</strong><p>{topicGroups.length ? "Try another topic name." : "Sync the shared question sheet to organize questions by topic."}</p>{!topicGroups.length && <button className="button button-primary" onClick={syncSheet} disabled={syncing}><Activity size={15} />{syncing ? "Syncing…" : "Sync question sheet"}</button>}</div>}
+          </> : <>
+            <div className="topic-detail-summary"><div className="topic-detail-intro"><span className="topic-card-icon"><Layers3 size={20} /></span><div><strong>{activeTopic.solved} of {activeTopic.questions.length} solved</strong><span>Make steady progress through {activeTopic.topic}.</span></div><div className="topic-detail-progress"><i style={{ width: `${Math.round(activeTopic.solved / Math.max(1, activeTopic.questions.length) * 100)}%` }} /></div></div><div className="topic-detail-difficulty"><span><i className="easy-dot" />{activeTopic.easy} Easy</span><span><i className="medium-dot" />{activeTopic.medium} Medium</span><span><i className="hard-dot" />{activeTopic.hard} Hard</span></div></div>
+            <section className="panel questions-panel topic-questions-panel"><div className="question-toolbar"><div className="question-tabs"><button className="selected"><BookOpen size={14} />All questions<span>{activeTopic.questions.length}</span></button></div><div className="question-tools"><label className="search-box question-search"><Search size={15} /><input value={topicSearch} onChange={(event) => setTopicSearch(event.target.value)} placeholder="Find in this topic..." /></label></div></div><div className="table-scroll"><table className="questions-table"><thead><tr><th>QUESTION</th><th>PLATFORM</th><th>DIFFICULTY</th><th>STATUS</th><th /></tr></thead><tbody>{topicQuestionList.map((question) => <tr key={question.problem_key}><td><a className="question-title" href={question.url} target="_blank" rel="noreferrer">{question.title}<ArrowUpRight size={13} /></a></td><td><PlatformBadge platform={question.platform} /></td><td><DifficultyBadge difficulty={question.difficulty} /></td><td>{question.solved ? <span className="status-solved"><CheckCircle2 size={14} />Solved</span> : <span className="status-todo"><span />To do</span>}</td><td><button className={`mark-button ${question.solved ? "marked" : ""}`} onClick={() => void persistQuestionToggle(question)}>{question.solved ? <><Check size={14} />Solved</> : <><Plus size={14} />Mark solved</>}</button></td></tr>)}</tbody></table>{!topicQuestionList.length && <div className="empty-state table-empty">No questions match that search.</div>}</div><div className="table-footer"><span>Showing <strong>{topicQuestionList.length}</strong> of {activeTopic.questions.length} questions</span><button onClick={() => { setSelectedTopic(null); setTopicSearch(""); }}><ChevronLeft size={14} /> Back to all topics</button></div></section>
+          </>}
         </>}
 
         {view === "leaderboard" && <>
