@@ -34,7 +34,7 @@ export default function AnimatedMetric({
     const startedAt = performance.now();
     let frame = 0;
     const animate = (now: number) => {
-      const progress = Math.min(1, (now - startedAt) / duration);
+      const progress = Math.max(0, Math.min(1, (now - startedAt) / duration));
       const eased = 1 - (1 - progress) ** 4;
       const nextValue = from + (value - from) * eased;
       currentValue.current = nextValue;
@@ -45,10 +45,13 @@ export default function AnimatedMetric({
     return () => cancelAnimationFrame(frame);
   }, [duration, value]);
 
-  const format = (number: number) => new Intl.NumberFormat("en-IN", {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-  }).format(number);
+  const format = (number: number) => {
+    const safe = Math.abs(number) < 1e-6 ? 0 : number;
+    return new Intl.NumberFormat("en-IN", {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    }).format(safe);
+  };
 
   return <span className={`animated-metric${className ? ` ${className}` : ""}`} aria-label={`${prefix}${format(value)}${suffix}`}>
     <span aria-hidden="true">{prefix}{format(displayValue)}{suffix}</span>

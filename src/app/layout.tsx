@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Track DSA — Build your solving streak",
-  description: "A calmer way to track your LeetCode and GeeksforGeeks practice.",
+  title: "trackdsa — Build your daily solving streak",
+  description: "Track your LeetCode and GeeksforGeeks practice in a full-screen multi-theme workspace.",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
