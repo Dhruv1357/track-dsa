@@ -11,6 +11,12 @@ export type SheetQuestion = {
   updated_at: string;
 };
 
+type SheetCell = string | {
+  formattedValue?: string;
+  hyperlink?: string;
+  formula?: string;
+};
+
 function parseCsv(input: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
@@ -59,30 +65,62 @@ function normalizePlatform(platformCell: string, url: string): SheetQuestion["pl
 
 function normalizeDifficulty(value: string): SheetQuestion["difficulty"] | null {
   const normalized = value.trim().toLowerCase();
-  if (["easy", "school", "basic", "beginner"].includes(normalized)) return "Easy";
-  if (["medium", "intermediate", "moderate"].includes(normalized)) return "Medium";
-  if (["hard", "advanced", "expert"].includes(normalized)) return "Hard";
+  if (/\b(easy|school|basic|beginner)\b/.test(normalized)) return "Easy";
+  if (/\b(medium|intermediate|moderate)\b/.test(normalized)) return "Medium";
+  if (/\b(hard|advanced|expert)\b/.test(normalized)) return "Hard";
   return null;
+}
+
+function cellText(cell: SheetCell | undefined) {
+  return (typeof cell === "string" ? cell : cell?.formattedValue ?? "").trim();
+}
+
+function cellUrl(cell: SheetCell | undefined) {
+  if (typeof cell === "string") return cell.trim();
+  if (!cell) return "";
+  if (cell.hyperlink?.trim()) return cell.hyperlink.trim();
+  const formulaUrl = cell.formula?.match(/\bHYPERLINK\s*\(\s*"((?:""|[^"])*)"/i)?.[1];
+  return formulaUrl?.replace(/""/g, '"').trim() || cell.formattedValue?.trim() || "";
+}
+
+function classTopic(value: string) {
+  const firstLine = value.split(/\r?\n/).map((line) => line.trim()).find(Boolean) ?? "";
+  return firstLine
+    .replace(/^class\s+\d+\s*[:.-]\s*/i, "")
+    .replace(/\s+\d+$/, "")
+    .trim();
 }
 
 function headerIndex(headers: string[], synonyms: string[]) {
   return headers.findIndex((header) => synonyms.includes(header.replace(/[^a-z]/g, "")));
 }
 
-function rowsToQuestions(rows: string[][], gid: string): SheetQuestion[] {
+function rowsToQuestions(rows: SheetCell[][], gid: string): SheetQuestion[] {
   if (rows.length < 2) return [];
-  const headers = rows[0].map((value) => value.toLowerCase().trim());
+  const headers = rows[0].map((value) => cellText(value).toLowerCase());
   const titleIndex = headerIndex(headers, ["question", "title", "problem", "name", "questionname", "problemname"]);
   const platformIndex = headerIndex(headers, ["platform", "site", "website", "source", "judge"]);
   const difficultyIndex = headerIndex(headers, ["difficulty", "level", "problemlevel"]);
-  const urlIndex = headerIndex(headers, ["url", "link", "questionurl", "problemurl"]);
+  const urlIndex = headerIndex(headers, ["url", "link", "links", "questionurl", "problemurl", "problemlinks", "problemhyperlink"]);
   const topicIndex = headerIndex(headers, ["topic", "tag", "category", "topictag"]);
+  const classNameIndex = headerIndex(headers, ["classname", "class", "lecture", "session", "module"]);
+  const contentIndex = headerIndex(headers, ["contentcovered", "content", "covered", "subtopic"]);
   const out = new Map<string, SheetQuestion>();
+  let previousClassName = "";
   for (const values of rows.slice(1)) {
-    const title = (titleIndex >= 0 ? values[titleIndex] : "")?.trim();
-    const url = (urlIndex >= 0 ? values[urlIndex] : "")?.trim();
-    const platform = normalizePlatform(platformIndex >= 0 ? values[platformIndex] ?? "" : "", url);
-    const difficulty = normalizeDifficulty(difficultyIndex >= 0 ? values[difficultyIndex] ?? "" : "");
+    const rowIsEmpty = values.every((cell) => !cellText(cell) && !cellUrl(cell));
+    if (rowIsEmpty) {
+      previousClassName = "";
+      continue;
+    }
+    const rowClassName = classNameIndex >= 0 ? cellText(values[classNameIndex]) : "";
+    if (rowClassName) previousClassName = rowClassName;
+    const title = titleIndex >= 0 ? cellText(values[titleIndex]) : "";
+    const url = urlIndex >= 0 ? cellUrl(values[urlIndex]) : "";
+    const platform = normalizePlatform(platformIndex >= 0 ? cellText(values[platformIndex]) : "", url);
+    const category = topicIndex >= 0 ? cellText(values[topicIndex]) : "";
+    const difficulty = normalizeDifficulty(difficultyIndex >= 0 ? cellText(values[difficultyIndex]) : "")
+      ?? normalizeDifficulty(category);
     if (!title || !url || !platform || !difficulty) continue;
     let safeUrl: URL;
     try {
@@ -92,12 +130,15 @@ function rowsToQuestions(rows: string[][], gid: string): SheetQuestion[] {
     }
     if (safeUrl.protocol !== "https:" || !safeUrl.hostname.includes(platform === "LeetCode" ? "leetcode.com" : "geeksforgeeks.org")) continue;
     const problem_key = keyFromUrl(safeUrl.toString(), platform, title);
+    const categoryIsAssignment = /^(?:class\s*work|home\s*work)\b/i.test(category);
+    const sheetTopic = classTopic(previousClassName);
+    const contentTopic = contentIndex >= 0 ? cellText(values[contentIndex]).split(/\r?\n/)[0].trim() : "";
     out.set(problem_key, {
       problem_key,
       title,
       platform,
       difficulty,
-      topic: (topicIndex >= 0 ? values[topicIndex] : "")?.trim() || "General",
+      topic: (categoryIsAssignment ? sheetTopic : category) || sheetTopic || contentTopic || "General",
       url: safeUrl.toString(),
       sheet_gid: gid,
       updated_at: new Date().toISOString(),
@@ -108,7 +149,7 @@ function rowsToQuestions(rows: string[][], gid: string): SheetQuestion[] {
 
 export async function fetchSheetQuestions(options: { accessToken?: string } = {}): Promise<SheetQuestion[]> {
   const gid = process.env.GOOGLE_SHEET_GID || "0";
-  let rows: string[][];
+  let rows: SheetCell[][];
   if (options.accessToken) {
     const sheetId = process.env.GOOGLE_SHEET_ID;
     if (!sheetId) throw new Error("Set GOOGLE_SHEET_ID to the ID from your Google Sheets link.");
@@ -121,10 +162,21 @@ export async function fetchSheetQuestions(options: { accessToken?: string } = {}
     if (!title) throw new Error(`Could not find spreadsheet tab ${gid}. Check GOOGLE_SHEET_GID.`);
     const range = process.env.GOOGLE_SHEET_RANGE || "A:Z";
     const quotedRange = `'${title.replace(/'/g, "''")}'!${range}`;
-    const valuesResponse = await fetch(`${base}/values/${encodeURIComponent(quotedRange)}`, { headers, cache: "no-store" });
-    const values = await valuesResponse.json().catch(() => ({}));
-    if (!valuesResponse.ok) throw new Error(values.error?.message ?? `Google Sheets API returned ${valuesResponse.status}.`);
-    rows = values.values ?? [];
+    const gridUrl = new URL(base);
+    gridUrl.searchParams.set("includeGridData", "true");
+    gridUrl.searchParams.set("ranges", quotedRange);
+    gridUrl.searchParams.set("fields", "sheets(properties(sheetId,title),data(rowData(values(formattedValue,hyperlink,userEnteredValue))))");
+    const gridResponse = await fetch(gridUrl, { headers, cache: "no-store" });
+    const grid = await gridResponse.json().catch(() => ({}));
+    if (!gridResponse.ok) throw new Error(grid.error?.message ?? `Google Sheets API returned ${gridResponse.status}.`);
+    const sheet = grid.sheets?.find((item: { properties?: { sheetId?: number } }) => String(item.properties?.sheetId) === gid);
+    rows = (sheet?.data ?? []).flatMap((data: { rowData?: { values?: { formattedValue?: string; hyperlink?: string; userEnteredValue?: { formulaValue?: string } }[] }[] }) =>
+      (data.rowData ?? []).map((row) => (row.values ?? []).map((cell) => ({
+        formattedValue: cell.formattedValue,
+        hyperlink: cell.hyperlink,
+        formula: cell.userEnteredValue?.formulaValue,
+      })))
+    );
   } else if (process.env.GOOGLE_SHEET_CSV_URL) {
     const response = await fetch(process.env.GOOGLE_SHEET_CSV_URL, { cache: "no-store" });
     if (!response.ok) throw new Error(`Google Sheets CSV returned ${response.status}`);
