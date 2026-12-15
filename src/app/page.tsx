@@ -101,7 +101,7 @@ function getDemoActivity() {
   return map;
 }
 
-function ActivityGrid({ activity, days = 140 }: { activity: Record<string, number>; days?: number }) {
+function ActivityGrid({ activity, days = 140, unit = "solved" }: { activity: Record<string, number>; days?: number; unit?: string }) {
   const cells = useMemo(() => {
     const result: { date: string; count: number }[] = [];
     const today = new Date(`${todayKey()}T12:00:00Z`);
@@ -133,7 +133,7 @@ function ActivityGrid({ activity, days = 140 }: { activity: Record<string, numbe
             key={cell?.date ?? `pad-${i}`}
             className={`heatmap-cell level-${cell ? Math.min(cell.count, 4) : 0}`}
             style={cell ? ({ "--cell-index": i } as CSSProperties) : undefined}
-            title={cell ? `${cell.count} solved · ${cell.date}` : undefined}
+            title={cell ? `${cell.count} ${unit} · ${cell.date}` : undefined}
           />
         ))}
       </div>
@@ -320,12 +320,18 @@ export default function Home() {
     const target = publicProfile ?? profile;
     if (view !== "profile" || !target.github_username) return;
     let alive = true;
-    setGithubMessage("Loading recent public activity…");
+    setGithubActivity({});
+    setGithubMessage("Loading GitHub contribution history…");
     void fetch(`/api/github?username=${encodeURIComponent(target.github_username)}`)
       .then(async (response) => {
         const payload = await response.json();
         if (!response.ok) throw new Error(payload.error ?? "GitHub history is unavailable.");
-        if (alive) { setGithubActivity(payload.activity ?? {}); setGithubMessage("Recent public events · past 90 days"); }
+        if (alive) {
+          setGithubActivity(payload.activity ?? {});
+          setGithubMessage(payload.source === "contribution-calendar"
+            ? `${Number(payload.totalContributions ?? 0).toLocaleString()} contributions · past year`
+            : "Recent public events · past 30 days");
+        }
       })
       .catch((error: Error) => { if (alive) { setGithubActivity({}); setGithubMessage(error.message); } });
     return () => { alive = false; };
@@ -529,8 +535,13 @@ export default function Home() {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? `${platform} sync failed.`);
       await refreshDashboard();
-      const suffix = result.coverage === "recent-20" ? " (LeetCode exposes up to the 20 most recent accepted solves)" : "";
-      notify(`${result.matched} tracked ${platform} questions matched${suffix}`);
+      if (platform === "GeeksforGeeks") {
+        const untracked = Number(result.untracked ?? 0);
+        notify(`${result.matched} tracked questions matched from ${result.scanned} GFG solves${untracked ? ` · ${untracked} aren’t in your sheet` : ""}`);
+      } else {
+        const suffix = result.coverage === "recent-20" ? " (LeetCode exposes up to the 20 most recent accepted solves)" : "";
+        notify(`${result.matched} tracked ${platform} questions matched${suffix}`);
+      }
     } catch (error) {
       notify(error instanceof Error ? error.message : `${platform} sync failed.`);
     } finally {
@@ -1147,7 +1158,7 @@ export default function Home() {
                 <span><ShieldCheck size={14} />Your profile is visible to signed-in members</span>
                 <button
                   type="button"
-                  onClick={() => notify("We check public accepted submissions on LeetCode (up to the latest 20) and a community GFG solved-list API, then match problem URLs or titles to your shared sheet.")}
+                  onClick={() => notify("We match the public GFG solved-problem list and LeetCode’s latest 20 accepted submissions against questions in your shared sheet.")}
                 >
                   How does solve syncing work?
                 </button>
@@ -1683,7 +1694,7 @@ export default function Home() {
                   )}
                 </div>
                 {displayedProfile.github_username ? (
-                  <ActivityGrid activity={githubActivity} days={91} />
+                  <ActivityGrid activity={githubActivity} days={367} unit="contributions" />
                 ) : (
                   <div className="github-empty">
                     <Github size={20} />
@@ -1699,7 +1710,7 @@ export default function Home() {
                     )}
                   </div>
                 )}
-                <div className="github-disclaimer">Public event activity · GitHub’s public events endpoint provides recent activity</div>
+                <div className="github-disclaimer">Daily totals from GitHub’s contribution calendar; fallback history may cover only 30 days</div>
               </section>
             </>
           )}

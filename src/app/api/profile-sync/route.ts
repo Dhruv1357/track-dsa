@@ -30,17 +30,31 @@ async function leetcodeSolved(username: string): Promise<SolvedItem[]> {
 }
 
 async function gfgSolved(username: string): Promise<SolvedItem[]> {
-  const response = await fetch(`https://gfg-stats.tashif.codes/${encodeURIComponent(username)}/solved-problems`, {
-    headers: { accept: "application/json" }, next: { revalidate: 900 },
+  const response = await fetch("https://practiceapi.geeksforgeeks.org/api/v1/user/problems/submissions/", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      accept: "application/json, text/plain, */*",
+      origin: "https://www.geeksforgeeks.org",
+      referer: "https://www.geeksforgeeks.org/",
+      "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    },
+    body: JSON.stringify({ handle: username, requestType: "", year: "", month: "" }),
+    cache: "no-store",
   });
-  if (!response.ok) throw new Error(`GeeksforGeeks sync service returned ${response.status}.`);
+  if (!response.ok) throw new Error(`GeeksforGeeks returned ${response.status} while reading solved problems.`);
   const json = await response.json();
-  const data = json?.data ?? json;
-  const list = data?.problems ?? data?.solvedProblems ?? data?.solved_problems ?? [];
-  if (!Array.isArray(list)) throw new Error("The GeeksforGeeks profile did not return a solved question list.");
-  return list.map((item: { question?: string; title?: string; questionUrl?: string; url?: string; solvedAt?: string; user_subtime?: number | string; created_date?: string; timestamp?: string | number }) => {
+  const grouped = json?.result ?? json?.data?.result ?? json?.solvedStats ?? {};
+  const list = Object.values(grouped).flatMap((group) => {
+    if (Array.isArray(group)) return group;
+    return group && typeof group === "object" ? Object.values(group) : [];
+  }) as { question?: string; title?: string; pname?: string; slug?: string; questionUrl?: string; url?: string; solvedAt?: string; user_subtime?: number | string; created_date?: string; timestamp?: string | number }[];
+  if (json?.status && json.status !== "success") throw new Error(json.message || "GeeksforGeeks could not find that profile.");
+  if (!list.length && Number(json?.count ?? 0) > 0) throw new Error("GeeksforGeeks returned a total count but no detailed solved problems.");
+  return list.map((item) => {
     const rawDate = item.solvedAt ?? item.user_subtime ?? item.created_date ?? item.timestamp;
-    const url = item.questionUrl ?? item.url ?? "";
+    const slug = item.slug ?? "";
+    const url = item.questionUrl ?? item.url ?? (slug ? `https://www.geeksforgeeks.org/problems/${encodeURIComponent(slug)}/1` : "");
     let solvedAt: string | null = null;
     if (rawDate !== undefined && rawDate !== null && String(rawDate)) {
       const numeric = Number(rawDate);
@@ -49,7 +63,7 @@ async function gfgSolved(username: string): Promise<SolvedItem[]> {
         : new Date(String(rawDate));
       if (!Number.isNaN(parsed.getTime())) solvedAt = parsed.toISOString();
     }
-    return { title: item.question ?? item.title ?? "", slug: slugFromUrl(url), url, solved_at: solvedAt };
+    return { title: item.pname ?? item.question ?? item.title ?? slug, slug: slug || slugFromUrl(url), url, solved_at: solvedAt };
   }).filter((item: SolvedItem) => item.title && item.url);
 }
 
@@ -94,7 +108,13 @@ export async function POST(request: Request) {
         on conflict (user_id, problem_key) do update set solved_at = excluded.solved_at, source = excluded.source
       `));
     }
-    return NextResponse.json({ platform, matched: matched.length, scanned: submitted.length, coverage: platform === "LeetCode" ? "recent-20" : "public-profile" });
+    return NextResponse.json({
+      platform,
+      matched: matched.length,
+      scanned: submitted.length,
+      untracked: platform === "GeeksforGeeks" ? Math.max(0, submitted.length - matched.length) : undefined,
+      coverage: platform === "LeetCode" ? "recent-20" : "all-public-solved",
+    });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : `Could not sync ${platform}.` }, { status: 502 });
   }
