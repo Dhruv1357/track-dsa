@@ -25,6 +25,7 @@ export default function AdminPage() {
   const [googleAccount, setGoogleAccount] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
+  const [sheetBusy, setSheetBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
 
@@ -148,6 +149,22 @@ export default function AdminPage() {
     }
   };
 
+  const refreshSheet = async () => {
+    setSheetBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch("/api/sheet-sync", { method: "POST" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Could not refresh the question sheet.");
+      setNotice(`${result.synced} questions refreshed from the shared sheet.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not refresh the question sheet.");
+    } finally {
+      setSheetBusy(false);
+    }
+  };
+
   return (
     <div
       className="app-viewport"
@@ -225,8 +242,12 @@ export default function AdminPage() {
                         {googleBusy ? <LoaderCircle className="spin" size={14} /> : null}Disconnect
                       </button>
                     )}
+                    <button type="button" className="button button-secondary" disabled={sheetBusy || !googleAccount} onClick={() => void refreshSheet()}>
+                      {sheetBusy ? <LoaderCircle className="spin" size={14} /> : <RefreshCw size={14} />}
+                      {sheetBusy ? "Refreshing…" : "Refresh sheet now"}
+                    </button>
                   </div>
-                  <small>Used by all manual imports and the hourly server sync. The refresh token is encrypted in Neon.</small>
+                  <small>Used by the whole app. The sheet refreshes automatically each morning and evening; admins can also refresh it here. The refresh token is encrypted in Neon.</small>
                 </section>
 
                 <form className="panel invite-panel" onSubmit={addUser}>

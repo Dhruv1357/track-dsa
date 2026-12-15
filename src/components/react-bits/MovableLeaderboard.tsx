@@ -7,6 +7,7 @@ import {
   CalendarDays,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Flame,
   GripHorizontal,
   HelpCircle,
@@ -79,6 +80,25 @@ const DEFAULT_OFFSETS: Record<string, CardOffset> = {
   "your-rank": { x: 0, y: 0 },
 };
 
+function secondsUntilNextProfileRefresh(nowMs: number) {
+  const now = new Date(nowMs);
+  const next = new Date(nowMs);
+  const minute = now.getUTCMinutes();
+  if (minute < 17) next.setUTCMinutes(17, 0, 0);
+  else if (minute < 47) next.setUTCMinutes(47, 0, 0);
+  else next.setUTCHours(now.getUTCHours() + 1, 17, 0, 0);
+  return Math.max(0, Math.ceil((next.getTime() - nowMs) / 1000));
+}
+
+function formatCountdown(totalSeconds: number) {
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  return hours
+    ? `${hours}h ${String(minutes).padStart(2, "0")}m`
+    : `${minutes}m ${String(seconds).padStart(2, "0")}s`;
+}
+
 export default function MovableLeaderboard({
   members,
   currentUsername,
@@ -89,6 +109,7 @@ export default function MovableLeaderboard({
   const [tableScope, setTableScope] = useState<TableScope>("rest");
   const [page, setPage] = useState(1);
   const [showScoreInfo, setShowScoreInfo] = useState(false);
+  const [nowMs, setNowMs] = useState<number | null>(null);
 
   const [offsets, setOffsets] = useState<Record<string, CardOffset>>(DEFAULT_OFFSETS);
   const [draggingKey, setDraggingKey] = useState<string | null>(null);
@@ -104,6 +125,13 @@ export default function MovableLeaderboard({
     lastX: number;
     moved: boolean;
   } | null>(null);
+
+  useEffect(() => {
+    const interval = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(interval);
+  }, []);
+
+  const nextRefreshIn = nowMs === null ? "—" : formatCountdown(secondsUntilNextProfileRefresh(nowMs));
 
   const ranked = useMemo(() => {
     const withScore = members.map((m) => ({
@@ -297,6 +325,16 @@ export default function MovableLeaderboard({
           </div>
 
           <div className="lb-meta-pills">
+            <span
+              className="lb-status-pill"
+              role="timer"
+              title="Scheduled for :17 and :47 UTC. GitHub Actions may delay a scheduled run."
+              aria-label={`Next scheduled profile refresh in ${nextRefreshIn}`}
+            >
+              <Clock size={12} />
+              <span>Next profile refresh</span>
+              <strong>{nextRefreshIn}</strong>
+            </span>
             <span className="lb-status-pill">
               <Users size={12} />
               <span>Members</span>

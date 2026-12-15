@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  Activity, ArrowRight, ArrowUpRight, BookOpen, CalendarDays,
+  ArrowRight, ArrowUpRight, BookOpen, CalendarDays,
   Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Code2,
   Flame, Github, Grid2X2, Layers3, LayoutDashboard, ListFilter, LoaderCircle, LogIn, LogOut, Menu,
   MoreHorizontal, Mountain, PieChart, Play, Plus, Search, Settings2, ShieldCheck, Sparkles, Target,
@@ -21,10 +21,8 @@ import Aurora from "@/components/react-bits/Aurora";
 import ThemeControl from "@/components/ui/ThemeControl";
 import AnimatedMetric from "@/components/ui/AnimatedMetric";
 import SpotlightCard from "@/components/react-bits/SpotlightCard";
-import Magnet from "@/components/react-bits/Magnet";
 import TiltedCard from "@/components/react-bits/TiltedCard";
 import BlurText from "@/components/react-bits/BlurText";
-import GlareHover from "@/components/react-bits/GlareHover";
 import MovableLeaderboard from "@/components/react-bits/MovableLeaderboard";
 import { computeAllTimeScore, computeWeeklyScore } from "@/lib/scoring";
 
@@ -462,22 +460,6 @@ export default function Home() {
     }
   };
 
-  const syncSheet = async () => {
-    if (!session) { setModal("signin"); notify("Sign in to sync the shared question sheet."); return; }
-    setSyncing(true);
-    try {
-      const response = await fetch("/api/sheet-sync", { method: "POST" });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error ?? "Question sync failed.");
-      await refreshDashboard();
-      notify(`${result.synced} questions synced from your sheet`);
-    } catch (error) {
-      notify(error instanceof Error ? error.message : "Question sync failed.");
-    } finally {
-      setSyncing(false);
-    }
-  };
-
   const syncProfile = useCallback(async (platform: Platform) => {
     const username = platform === "LeetCode" ? profile.leetcode_username : profile.gfg_username;
     if (!username) { setModal("profile"); notify(`Add your ${platform} username first.`); return; }
@@ -839,14 +821,6 @@ export default function Home() {
                           <span>Explore</span>
                           <ArrowRight size={14} />
                         </button>
-                        <Magnet wrapperClassName="magnetic-cta" padding={85} magnetStrength={7} maxOffset={4} tilt={1.5}>
-                          <GlareHover>
-                            <button type="button" className="button button-primary" onClick={syncSheet} disabled={syncing}>
-                              {syncing ? <LoaderCircle className="spin" size={14} /> : <Activity size={14} />}
-                              <span>{syncing ? "Syncing…" : "Sync Now"}</span>
-                            </button>
-                          </GlareHover>
-                        </Magnet>
                       </div>
                     </div>
                   </div>
@@ -1134,12 +1108,6 @@ export default function Home() {
                   </h1>
                   <p className="heading-subtitle">Solve status is synced from your linked LeetCode and GeeksforGeeks profiles.</p>
                 </div>
-                <div className="heading-actions">
-                  <button type="button" className="button button-primary" onClick={syncSheet} disabled={syncing}>
-                    {syncing ? <LoaderCircle className="spin" size={15} /> : <Activity size={15} />}
-                    {syncing ? "Syncing…" : "Sync sheet"}
-                  </button>
-                </div>
               </div>
 
               <section className="panel questions-panel">
@@ -1219,13 +1187,12 @@ export default function Home() {
 
                 <div className="table-footer">
                   <span>Showing <strong>{filteredQuestions.length}</strong> of {questions.length} questions</span>
-                  <button type="button" onClick={syncSheet}><Activity size={13} /> Sync latest from sheet</button>
                 </div>
               </section>
 
               <div className="inline-note">
                 <Sparkles size={15} />
-                <span><strong>New questions appear here automatically.</strong> Your Google Sheet sync checks for new rows once an hour.</span>
+                <span><strong>New questions appear here automatically.</strong> The shared sheet refreshes each morning and evening.</span>
                 <button type="button" onClick={() => notify("The sheet importer supports question/title, platform/site, difficulty, topic/tag and url/link columns.")}>
                   Sheet format <ArrowRight size={13} />
                 </button>
@@ -1246,19 +1213,11 @@ export default function Home() {
                     {activeTopic ? "Build confidence one pattern at a time." : "Choose a topic to find the right problem for your next session."}
                   </p>
                 </div>
-                <div className="heading-actions">
-                  {activeTopic ? (
+                {activeTopic && <div className="heading-actions">
                     <button type="button" className="button button-secondary" onClick={() => { setSelectedTopic(null); setTopicSearch(""); }}>
                       <ChevronLeft size={15} />All topics
                     </button>
-                  ) : (
-                    <Magnet wrapperClassName="magnetic-cta" padding={105} magnetStrength={10} maxOffset={4}>
-                      <button type="button" className="button button-secondary" onClick={syncSheet} disabled={syncing}>
-                        <Activity size={15} />{syncing ? "Syncing…" : "Sync sheet"}
-                      </button>
-                    </Magnet>
-                  )}
-                </div>
+                </div>}
               </div>
 
               {!activeTopic ? (

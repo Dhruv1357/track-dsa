@@ -16,8 +16,8 @@ export async function GET(request: Request) {
 
 export async function POST() {
   const session = await getSession();
-  if (session?.role !== "user" && session?.role !== "admin") {
-    return NextResponse.json({ error: "Sign in to sync the question sheet." }, { status: 401 });
+  if (session?.role !== "admin") {
+    return NextResponse.json({ error: "Admin sign-in is required to refresh the question sheet." }, { status: 403 });
   }
   try {
     return NextResponse.json({ ...(await syncSheetQuestions()), at: new Date().toISOString() });
