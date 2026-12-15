@@ -2331,28 +2331,6 @@ h1, h2, h3, p { margin-top: 0; }
 .status-solved { color: var(--easy); }
 .status-todo { color: var(--ink-muted); }
 .status-todo span { width: 7px; height: 7px; border: 1.5px solid var(--ink-muted); border-radius: 50%; }
-.mark-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  min-width: 96px;
-  padding: 7px 11px;
-  color: var(--ink-primary);
-  border: 1px solid var(--line);
-  background: var(--surface-card);
-  border-radius: 999px;
-  font-size: 10.5px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: all 0.16s ease;
-}
-.mark-button:hover { color: var(--accent); border-color: var(--accent); }
-.mark-button.marked {
-  color: var(--easy);
-  border-color: rgba(16, 163, 111, 0.25);
-  background: var(--easy-bg);
-}
 .table-footer {
   min-height: 46px;
   display: flex;

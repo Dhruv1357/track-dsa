@@ -13,7 +13,7 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
     const sql = getDatabase();
     const [profiles, solved] = await Promise.all([
       sql`select id, display_name, leetcode_username, gfg_username, github_username, daily_goal, bio from public.app_users where id = ${id} and profile_complete = true limit 1`,
-      sql`select problem_key, solved_at from public.solved_problems where user_id = ${id}`,
+      sql`select problem_key, solved_at from public.solved_problems where user_id = ${id} and source in ('leetcode', 'geeksforgeeks')`,
     ]);
     if (!profiles[0]) return NextResponse.json({ error: "Member not found." }, { status: 404 });
     return NextResponse.json({ profile: profiles[0], solved });

@@ -30,7 +30,7 @@ create table if not exists public.solved_problems (
   user_id uuid not null references public.app_users (id) on delete cascade,
   problem_key text not null references public.problems (problem_key) on delete cascade,
   solved_at timestamptz,
-  source text not null default 'manual' check (source in ('manual', 'leetcode', 'geeksforgeeks')),
+  source text not null check (source in ('leetcode', 'geeksforgeeks')),
   primary key (user_id, problem_key)
 );
 

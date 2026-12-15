@@ -401,49 +401,6 @@ export default function Home() {
     `${question.title} ${question.platform} ${question.difficulty}`.toLowerCase().includes(topicSearch.trim().toLowerCase()),
   );
 
-  const persistQuestionToggle = async (question: Question) => {
-    const nextSolved = !question.solved;
-    const changedAt = nextSolved ? new Date().toISOString() : null;
-    setQuestions((current) => current.map((item) => item.problem_key === question.problem_key ? { ...item, solved: nextSolved, solved_at: changedAt } : item));
-    if (session) {
-      const response = await fetch("/api/question-status", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ problem_key: question.problem_key, solved: nextSolved, solved_at: changedAt }),
-      });
-      if (!response.ok) {
-        const result = await response.json();
-        notify(result.error ?? "Could not save solve status.");
-        void refreshDashboard();
-      } else {
-        void refreshDashboard();
-      }
-    } else {
-      const delta = nextSolved ? 1 : -1;
-      setLeaderboard((current) =>
-        current.map((entry) => {
-          if (entry.leetcode_username !== profile.leetcode_username) return entry;
-          const nextEntry: Leader = {
-            ...entry,
-            solved_count: Math.max(0, entry.solved_count + delta),
-            solved_this_week: Math.max(0, (entry.solved_this_week ?? 0) + delta),
-            easy_count: question.difficulty === "Easy" ? Math.max(0, (entry.easy_count ?? 0) + delta) : entry.easy_count,
-            medium_count: question.difficulty === "Medium" ? Math.max(0, (entry.medium_count ?? 0) + delta) : entry.medium_count,
-            hard_count: question.difficulty === "Hard" ? Math.max(0, (entry.hard_count ?? 0) + delta) : entry.hard_count,
-            weekly_easy: question.difficulty === "Easy" ? Math.max(0, (entry.weekly_easy ?? 0) + delta) : entry.weekly_easy,
-            weekly_medium: question.difficulty === "Medium" ? Math.max(0, (entry.weekly_medium ?? 0) + delta) : entry.weekly_medium,
-            weekly_hard: question.difficulty === "Hard" ? Math.max(0, (entry.weekly_hard ?? 0) + delta) : entry.weekly_hard,
-          };
-          return {
-            ...nextEntry,
-            score: computeAllTimeScore(nextEntry),
-            weekly_score: computeWeeklyScore(nextEntry),
-          };
-        }),
-      );
-    }
-  };
-
   const openLeaderboardProfile = async (person: Leader) => {
     setGithubActivity({});
     setPublicProfile({
@@ -1089,7 +1046,7 @@ export default function Home() {
                         </div>
                       ))
                     ) : (
-                      <div className="empty-state">Mark your first solved question to see it here.</div>
+                      <div className="empty-state">Solve a tracked question on LeetCode or GeeksforGeeks, then sync your profile to see it here.</div>
                     )}
                   </div>
                 </section>
@@ -1175,7 +1132,7 @@ export default function Home() {
                     <BlurText text="Questions" animateBy="words" />
                     <span className="count-chip">{questions.length}</span>
                   </h1>
-                  <p className="heading-subtitle">One list for every problem you’re working through.</p>
+                  <p className="heading-subtitle">Solve status is synced from your linked LeetCode and GeeksforGeeks profiles.</p>
                 </div>
                 <div className="heading-actions">
                   <button type="button" className="button button-primary" onClick={syncSheet} disabled={syncing}>
@@ -1232,7 +1189,6 @@ export default function Home() {
                         <th>DIFFICULTY</th>
                         <th>TOPIC</th>
                         <th>STATUS</th>
-                        <th />
                       </tr>
                     </thead>
                     <tbody>
@@ -1253,15 +1209,6 @@ export default function Home() {
                             ) : (
                               <span className="status-todo"><span />To do</span>
                             )}
-                          </td>
-                          <td>
-                            <button
-                              type="button"
-                              className={`mark-button ${q.solved ? "marked" : ""}`}
-                              onClick={() => void persistQuestionToggle(q)}
-                            >
-                              {q.solved ? <><Check size={13} />Solved</> : <><Plus size={13} />Mark solved</>}
-                            </button>
                           </td>
                         </tr>
                       ))}
@@ -1459,7 +1406,6 @@ export default function Home() {
                             <th>PLATFORM</th>
                             <th>DIFFICULTY</th>
                             <th>STATUS</th>
-                            <th />
                           </tr>
                         </thead>
                         <tbody>
@@ -1479,15 +1425,6 @@ export default function Home() {
                                 ) : (
                                   <span className="status-todo"><span />To do</span>
                                 )}
-                              </td>
-                              <td>
-                                <button
-                                  type="button"
-                                  className={`mark-button ${question.solved ? "marked" : ""}`}
-                                  onClick={() => void persistQuestionToggle(question)}
-                                >
-                                  {question.solved ? <><Check size={13} />Solved</> : <><Plus size={13} />Mark solved</>}
-                                </button>
                               </td>
                             </tr>
                           ))}

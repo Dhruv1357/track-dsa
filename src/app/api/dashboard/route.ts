@@ -28,7 +28,7 @@ export async function GET() {
     const sql = getDatabase();
     const [profiles, questions, rawLeaders] = await Promise.all([
       sql`select id, email, display_name, leetcode_username, gfg_username, github_username, daily_goal, bio, profile_complete from public.app_users where id = ${session.sub} limit 1`,
-      sql`select p.problem_key, p.title, p.platform, p.difficulty, p.topic, p.url, s.solved_at, (s.problem_key is not null) as solved from public.problems p left join public.solved_problems s on s.problem_key = p.problem_key and s.user_id = ${session.sub} order by p.title`,
+      sql`select p.problem_key, p.title, p.platform, p.difficulty, p.topic, p.url, s.solved_at, (s.problem_key is not null) as solved from public.problems p left join public.solved_problems s on s.problem_key = p.problem_key and s.user_id = ${session.sub} and s.source in ('leetcode', 'geeksforgeeks') order by p.title`,
       sql`
         select
           u.id,
@@ -59,7 +59,7 @@ export async function GET() {
             '{}'
           ) as solved_days
         from public.app_users u
-        left join public.solved_problems s on s.user_id = u.id
+        left join public.solved_problems s on s.user_id = u.id and s.source in ('leetcode', 'geeksforgeeks')
         left join public.problems p on p.problem_key = s.problem_key
         where u.profile_complete = true
         group by u.id

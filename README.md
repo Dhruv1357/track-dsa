@@ -24,7 +24,7 @@ There is no OTP or email delivery in this version. An admin adds an email in `/a
 - **GeeksforGeeks:** the server reads the public solved-problem list from GFG’s practice submissions endpoint, then matches problem slugs or titles against the sheet. GFG does not document this as a public API, so its response may change independently.
 - **GitHub:** the profile page reads the linked username’s public contribution calendar for the past year. If GitHub changes or blocks that page, it falls back to public events, which cover only the most recent 30 days. `GITHUB_TOKEN` is optional and used by that fallback for higher API limits.
 
-An automatic platform sync runs after a signed-in user connects a username or imports questions. They can also trigger a sync manually. Matching marks only questions present in the shared tracker; it does not import every problem from a platform account.
+Solve status is read-only in the app and comes from linked LeetCode and GeeksforGeeks profiles. An automatic platform sync runs after a signed-in user connects a username or imports questions; members can also run a profile sync manually. Matching marks only questions present in the shared tracker; it does not import every problem from a platform account.
 
 The Google authorization uses the `spreadsheets.readonly` scope. Google describes this scope as read access to all of the authorizing account's spreadsheets, so connect an account you trust for this purpose. Apps left in OAuth testing mode need the admin to reconnect when the test-user authorization expires after seven days. The admin page has a reconnect action for that case.
 
