@@ -7,7 +7,6 @@ import {
   MoreHorizontal, Mountain, PieChart, Play, Plus, Search, Settings2, ShieldCheck, Sparkles, Target,
   Trophy, UserRound, Users, X, Zap,
 } from "lucide-react";
-import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { demoLeaderboard, demoProfile, demoQuestions, todayKey, type Difficulty, type Platform, type Question, type UserProfile } from "@/lib/data";
 import {
@@ -627,10 +626,6 @@ export default function Home() {
             </button>
 
             <div className="sidebar-spacer" />
-            <Link className="admin-nav-link" href="/admin">
-              <ShieldCheck size={14} />
-              <span>Admin console</span>
-            </Link>
 
             <div className="sidebar-tip">
               <div className="sidebar-tip-head">
